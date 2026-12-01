@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::cancel::CancelToken;
+use crate::cancel::{CancelToken, PauseToken};
 use crate::error::DownloadError;
 use crate::http::{validate_url, ChunkStream, DownloadHttp};
 
@@ -84,14 +84,55 @@ where
     F: FnMut(u64),
 {
     let mut on_progress = on_progress;
-    download_inner(transport, request, destination, cancel, &mut on_progress).await
+    download_inner(
+        transport,
+        request,
+        destination,
+        cancel,
+        &PauseToken::default(),
+        false,
+        &mut on_progress,
+    )
+    .await
 }
 
+/// Pause/resume variant (ADR 0011). `resume = true` continues the preserved
+/// `<destination>.part` with an HTTP Range request; `pause` is checked at
+/// every chunk boundary and a pause preserves the partial bytes.
+pub async fn download_and_verify_with_pause<T, F>(
+    transport: &T,
+    request: &DownloadRequest,
+    destination: &Path,
+    cancel: &CancelToken,
+    pause: &PauseToken,
+    resume: bool,
+    on_progress: F,
+) -> Result<Downloaded, DownloadError>
+where
+    T: DownloadHttp,
+    F: FnMut(u64),
+{
+    let mut on_progress = on_progress;
+    download_inner(
+        transport,
+        request,
+        destination,
+        cancel,
+        pause,
+        resume,
+        &mut on_progress,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn download_inner<T, F>(
     transport: &T,
     request: &DownloadRequest,
     destination: &Path,
     cancel: &CancelToken,
+    pause: &PauseToken,
+    resume: bool,
     on_progress: &mut F,
 ) -> Result<Downloaded, DownloadError>
 where
@@ -112,22 +153,37 @@ where
             source,
         })?;
     }
+    // A genuine resume continues bytes already written to `.part`; every
+    // other call starts fresh and truncates any stale partial file.
+    let resume_from = if resume {
+        fs::metadata(&partial)
+            .ok()
+            .map(|meta| meta.len())
+            .unwrap_or(0)
+    } else {
+        0
+    };
     let result = download_loop(
         transport,
         request,
         destination,
         &partial,
         cancel,
+        pause,
+        resume_from,
         expected,
         on_progress,
     )
     .await;
     match result {
         Ok(downloaded) => Ok(downloaded),
+        // ADR 0011: a pause is not a failure — keep the partial bytes so
+        // resume can continue them.
+        Err(error @ DownloadError::Paused { .. }) => Err(error),
         Err(error) => {
-            // Discard partial bytes on every failure: a checksum mismatch
-            // is never extracted or executed (security model §4), and a
-            // cancelled download leaves nothing behind.
+            // Discard partial bytes on every other failure: a checksum
+            // mismatch is never extracted or executed (security model §4),
+            // and a cancelled download leaves nothing behind.
             let _ = fs::remove_file(&partial);
             Err(error)
         }
@@ -141,6 +197,8 @@ async fn download_loop<T, F>(
     destination: &Path,
     partial: &Path,
     cancel: &CancelToken,
+    pause: &PauseToken,
+    resume_from: u64,
     expected: [u8; 32],
     on_progress: &mut F,
 ) -> Result<Downloaded, DownloadError>
@@ -148,13 +206,29 @@ where
     T: DownloadHttp,
     F: FnMut(u64),
 {
-    let response = transport.get(&request.url).await?;
+    let mut resume_from = resume_from;
+    let response = if resume_from > 0 {
+        let ranged = transport.get_range(&request.url, resume_from).await?;
+        if ranged.content_length == Some(request.size_bytes.saturating_sub(resume_from)) {
+            ranged
+        } else {
+            // The server ignored Range. Restart honestly from zero instead
+            // of appending bytes from the wrong offset.
+            let _ = fs::remove_file(partial);
+            resume_from = 0;
+            transport.get(&request.url).await?
+        }
+    } else {
+        transport.get(&request.url).await?
+    };
 
-    // Content-Length cross-check when the server declares one.
+    // Content-Length cross-check when the server declares one. On a resume
+    // the response only carries the remaining bytes.
+    let expected_length = request.size_bytes.saturating_sub(resume_from);
     if let Some(content_length) = response.content_length {
-        if content_length != request.size_bytes {
+        if content_length != expected_length {
             return Err(DownloadError::SizeMismatch {
-                declared: request.size_bytes,
+                declared: expected_length,
                 actual: content_length,
             });
         }
@@ -162,17 +236,47 @@ where
 
     let limit = hard_limit(request.size_bytes);
     let mut hasher = Sha256::new();
+    let mut size = resume_from;
+    let mut file = if resume_from > 0 {
+        // Seed the digest with the exact preserved bytes so the final
+        // checksum still covers the whole artifact (ADR 0011 §4).
+        let existing = fs::read(partial).map_err(|source| DownloadError::IoAtPath {
+            path: partial.to_path_buf(),
+            source,
+        })?;
+        hasher.update(&existing);
+        use std::io::Write;
+        let mut open = fs::OpenOptions::new()
+            .append(true)
+            .open(partial)
+            .map_err(|source| DownloadError::IoAtPath {
+                path: partial.to_path_buf(),
+                source,
+            })?;
+        open.flush().map_err(|source| DownloadError::IoAtPath {
+            path: partial.to_path_buf(),
+            source,
+        })?;
+        open
+    } else {
+        fs::File::create(partial).map_err(|source| DownloadError::IoAtPath {
+            path: partial.to_path_buf(),
+            source,
+        })?
+    };
+
     let mut body = response.body;
-    let mut size: u64 = 0;
-
-    let mut file = fs::File::create(partial).map_err(|source| DownloadError::IoAtPath {
-        path: partial.to_path_buf(),
-        source,
-    })?;
-
     while let Some(chunk) = body.next_chunk().await? {
         if cancel.is_cancelled() {
             return Err(DownloadError::Cancelled);
+        }
+        if pause.is_paused() {
+            use std::io::Write;
+            file.flush().map_err(|source| DownloadError::IoAtPath {
+                path: partial.to_path_buf(),
+                source,
+            })?;
+            return Err(DownloadError::Paused { bytes: size });
         }
         size = size.saturating_add(chunk.len() as u64);
         if size > limit {

@@ -65,6 +65,37 @@ class DownloadsScreen extends ConsumerWidget {
   }
 }
 
+String _formatBytes(BigInt value) {
+  final bytes = value.toInt();
+  if (bytes >= 1024 * 1024 * 1024) {
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+  }
+  if (bytes >= 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+  if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  return '$bytes B';
+}
+
+/// Real byte metrics only. Missing measurements are shown as "unavailable"
+/// rather than fabricated (DESIGN.md §8).
+String _metrics(JobInfo job) {
+  final done = job.downloadedBytes;
+  final total = job.totalBytes;
+  final speed = job.bytesPerSecond;
+  final eta = job.etaSeconds;
+  final size = done == null
+      ? 'size unavailable'
+      : total == null
+      ? _formatBytes(done)
+      : '${_formatBytes(done)} / ${_formatBytes(total)}';
+  final speedText = speed == null
+      ? 'speed unavailable'
+      : '${_formatBytes(BigInt.from(speed.round()))}/s';
+  final etaText = eta == null ? 'ETA unavailable' : 'ETA ${eta.round()}s';
+  return '$size · $speedText · $etaText';
+}
+
 class _JobCard extends ConsumerWidget {
   const _JobCard({required this.job});
 
@@ -122,9 +153,37 @@ class _JobCard extends ConsumerWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+            if (job.downloadedBytes != null)
+              Padding(
+                padding: const EdgeInsets.only(top: DesignTokens.space2),
+                child: Text(
+                  _metrics(job),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             const SizedBox(height: DesignTokens.space3),
             Row(
               children: [
+                if (job.canBePaused)
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await ref.read(jobsRepositoryProvider).pauseJob(job.id);
+                    },
+                    icon: const Icon(Icons.pause),
+                    label: const Text('Pause'),
+                  ),
+                if (job.canBeResumed) ...[
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await ref.read(jobsRepositoryProvider).resumeJob(job.id);
+                    },
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('Resume'),
+                  ),
+                  const SizedBox(width: DesignTokens.space2),
+                ],
                 if (job.canBeCancelled)
                   OutlinedButton.icon(
                     onPressed: () async {
@@ -154,6 +213,38 @@ class _JobCard extends ConsumerWidget {
                     label: const Text('Retry'),
                   ),
                   const SizedBox(width: DesignTokens.space2),
+                ],
+                if (job.stage == JobStage.completed) ...[
+                  const SizedBox(width: DesignTokens.space2),
+                  Tooltip(
+                    message: 'Open install directory',
+                    child: IconButton(
+                      icon: const Icon(Icons.folder_open_outlined),
+                      onPressed: () async {
+                        final path = await ref
+                            .read(jobsRepositoryProvider)
+                            .jobInstallDirectory(job.id);
+                        if (path == null || !context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Installed at $path')),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+                if (!job.isActive) ...[
+                  const SizedBox(width: DesignTokens.space2),
+                  Tooltip(
+                    message: 'Remove this record from history',
+                    child: IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        await ref
+                            .read(jobsRepositoryProvider)
+                            .removeJobRecord(job.id);
+                      },
+                    ),
+                  ),
                 ],
                 if (job.errorCode != null)
                   Expanded(

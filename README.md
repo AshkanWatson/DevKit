@@ -2,7 +2,7 @@
 
 **DevKit** is a cross-platform development environment manager. It helps developers discover, install, manage, and switch between programming languages, frameworks, IDEs, SDKs, and development tools.
 
-> **Project status:** Phase 0 architecture and handoff. This repository is a specification/starter structure, not a functioning installer yet.
+> **Project status:** Phases 0–5 complete (2026-11-30). The desktop app, real Rust install pipeline, provider-based official sources, managed installation/activation and release packaging are implemented. Signing/notarization is wired in CI but needs maintainer credentials; a public `v0.1.0` tag is user-gated. See `docs/phases/PHASE_5.md` for the completion report. Official sources cover Flutter, ripgrep, Python, Node.js, Go, Rust, Java, Git, CMake, Ninja and fd.
 
 ## Product direction
 
@@ -29,9 +29,9 @@ Read [HANDOFF.md](HANDOFF.md) for the implementation contract and [DESIGN.md](DE
 
 ```text
 devkit/
-├── apps/desktop/               # Flutter desktop application (scaffolded)
-├── crates/                     # Rust engine workspace (devkit-core scaffolded)
-├── services/catalog-api/       # Django REST Framework catalog API (scaffolded)
+├── apps/desktop/               # Flutter desktop application
+├── crates/                     # Rust engine workspace (8 crates incl. devkit-sources)
+├── services/catalog-api/       # Django REST Framework catalog API
 ├── schemas/                    # JSON Schema contracts + examples
 ├── docs/                       # Architecture, API, FFI, security, testing, phases
 │   └── architecture/decisions/ # ADRs
@@ -47,7 +47,7 @@ devkit/
 └── README.md
 ```
 
-Platform packaging configuration arrives in Phase 5 (see `docs/phases/`).
+Platform packaging for Windows, macOS and Linux is configured in `.github/workflows/release.yml` (Phase 5). Clean-machine launch validation and any signed/notarized build require a real tag-triggered CI run.
 
 ## Getting started
 

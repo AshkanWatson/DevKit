@@ -23,7 +23,7 @@ The core product requirement is reliable version management: multiple versions c
 - **Local state and cache:** SQLite
 - **Package/profile definitions:** versioned JSON manifests
 
-Read [HANDOFF.md](HANDOFF.md) for the implementation contract and [DESIGN.md](DESIGN.md) for the UI/UX specification.
+Read [HANDOFF.md](docs/HANDOFF.md) for the implementation contract and [DESIGN.md](docs/DESIGN.md) for the UI/UX specification.
 
 ## Repository map
 
@@ -33,14 +33,12 @@ devkit/
 ├── crates/                     # Rust engine workspace (8 crates incl. devkit-sources)
 ├── services/catalog-api/       # Django REST Framework catalog API
 ├── schemas/                    # JSON Schema contracts + examples
-├── docs/                       # Architecture, API, FFI, security, testing, phases
-│   └── architecture/decisions/ # ADRs
-├── tasks/                      # TODO.md and BACKLOG.md
+├── docs/                       # Developer docs (architecture, api, ffi, phases, security, testing)
+│   ├── architecture/decisions/ # ADR 0001–0014
+│   └── HANDOFF.md, DESIGN.md, PLAN.md
+├── .note/                      # Gitignored internal notes (agent prompt, TODO, BACKLOG)
 ├── scripts/                    # Developer and validation scripts
 ├── .github/workflows/          # CI (ci.yml) and release (release.yml)
-├── PLAN.md                     # Roadmap and phase sequencing
-├── HANDOFF.md                  # Implementation contract
-├── DESIGN.md                   # UI/UX specification
 ├── CONTRIBUTING.md
 ├── SECURITY.md
 ├── LICENSE
@@ -77,7 +75,7 @@ Formatting conventions are enforced by `.editorconfig`, `dart format`, `cargo fm
 
 ## Development status and planned milestones
 
-**Current status: Phase 0 complete** — contracts, schemas, security model, testing strategy, CI, and project scaffolds. See `docs/phases/PHASE_0.md` for the verification log and `tasks/TODO.md` for current tasks.
+**Current status: Phase 0 complete** — contracts, schemas, security model, testing strategy, CI, and project scaffolds. See `docs/phases/PHASE_0.md` for the verification log and `.note/tasks/TODO.md` for current tasks.
 
 1. **Phase 0 — Architecture:** [x] contracts, security model, schemas, UI specification, and delivery plan.
 2. **Phase 1 — Desktop foundation:** [ ] Flutter shell, Rust bridge, local fixture catalog, navigation, and simulated installation plans.

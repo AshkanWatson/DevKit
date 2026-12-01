@@ -33,6 +33,15 @@ pub trait DownloadHttp: Send + Sync {
         &self,
         url: &str,
     ) -> impl Future<Output = Result<Response<Self::Stream>, DownloadError>> + Send;
+
+    /// Resume request for `bytes` onward (ADR 0011). A server that ignores
+    /// the Range returns its normal response; the engine detects the
+    /// Content-Length mismatch and restarts from zero honestly.
+    fn get_range(
+        &self,
+        url: &str,
+        start: u64,
+    ) -> impl Future<Output = Result<Response<Self::Stream>, DownloadError>> + Send;
 }
 
 /// One chunk of a response body; `None` at the end.
@@ -214,6 +223,39 @@ impl DownloadHttp for ReqwestDownloadHttp {
             let status = response.status();
             if !status.is_success() {
                 // Never leaks URL query parameters — only the status.
+                return Err(DownloadError::Transport(format!(
+                    "server answered HTTP {status}"
+                )));
+            }
+            let content_length = response
+                .headers()
+                .get(reqwest::header::CONTENT_LENGTH)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse::<u64>().ok());
+            Ok(Response {
+                content_length,
+                body: ReqwestChunkStream { inner: response },
+            })
+        }
+    }
+
+    fn get_range(
+        &self,
+        url: &str,
+        start: u64,
+    ) -> impl Future<Output = Result<Response<Self::Stream>, DownloadError>> + Send {
+        let url = self.checked_url(url);
+        async move {
+            let url = url?;
+            let response = self
+                .client
+                .get(url.clone())
+                .header(reqwest::header::RANGE, format!("bytes={start}-"))
+                .send()
+                .await
+                .map_err(|error| DownloadError::Transport(transport_message(&error)))?;
+            let status = response.status();
+            if !status.is_success() {
                 return Err(DownloadError::Transport(format!(
                     "server answered HTTP {status}"
                 )));

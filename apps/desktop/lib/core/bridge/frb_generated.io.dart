@@ -11,6 +11,7 @@ import 'api/installed.dart';
 import 'api/jobs.dart';
 import 'api/profiles.dart';
 import 'api/simple.dart';
+import 'api/sources.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -64,6 +65,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   JobDto dco_decode_box_autoadd_job_dto(dynamic raw);
+
+  @protected
+  BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
   BridgeError dco_decode_bridge_error(dynamic raw);
@@ -163,6 +167,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ProjectPinDto> dco_decode_list_project_pin_dto(dynamic raw);
 
   @protected
+  List<ProviderVersionDto> dco_decode_list_provider_version_dto(dynamic raw);
+
+  @protected
   List<ResolvedProfilePackageDto> dco_decode_list_resolved_profile_package_dto(
     dynamic raw,
   );
@@ -190,10 +197,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JobDto? dco_decode_opt_box_autoadd_job_dto(dynamic raw);
 
   @protected
+  BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+
+  @protected
   PathChangeDto dco_decode_path_change_dto(dynamic raw);
 
   @protected
   PathChangeKind dco_decode_path_change_kind(dynamic raw);
+
+  @protected
+  PauseJobResult dco_decode_pause_job_result(dynamic raw);
 
   @protected
   ProfileApplyJobDto dco_decode_profile_apply_job_dto(dynamic raw);
@@ -212,6 +225,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProjectPlanDto dco_decode_project_plan_dto(dynamic raw);
+
+  @protected
+  ProviderVersionDto dco_decode_provider_version_dto(dynamic raw);
 
   @protected
   RemovalResultDto dco_decode_removal_result_dto(dynamic raw);
@@ -287,6 +303,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   JobDto sse_decode_box_autoadd_job_dto(SseDeserializer deserializer);
+
+  @protected
+  BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
   BridgeError sse_decode_bridge_error(SseDeserializer deserializer);
@@ -418,6 +437,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ProviderVersionDto> sse_decode_list_provider_version_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ResolvedProfilePackageDto> sse_decode_list_resolved_profile_package_dto(
     SseDeserializer deserializer,
   );
@@ -445,10 +469,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JobDto? sse_decode_opt_box_autoadd_job_dto(SseDeserializer deserializer);
 
   @protected
+  BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
   PathChangeDto sse_decode_path_change_dto(SseDeserializer deserializer);
 
   @protected
   PathChangeKind sse_decode_path_change_kind(SseDeserializer deserializer);
+
+  @protected
+  PauseJobResult sse_decode_pause_job_result(SseDeserializer deserializer);
 
   @protected
   ProfileApplyJobDto sse_decode_profile_apply_job_dto(
@@ -475,6 +505,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProjectPlanDto sse_decode_project_plan_dto(SseDeserializer deserializer);
+
+  @protected
+  ProviderVersionDto sse_decode_provider_version_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RemovalResultDto sse_decode_removal_result_dto(SseDeserializer deserializer);
@@ -560,6 +595,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_job_dto(JobDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_error(BridgeError self, SseSerializer serializer);
@@ -724,6 +762,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_provider_version_dto(
+    List<ProviderVersionDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_resolved_profile_package_dto(
     List<ResolvedProfilePackageDto> self,
     SseSerializer serializer,
@@ -760,11 +804,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_path_change_dto(PathChangeDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_path_change_kind(
     PathChangeKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_pause_job_result(
+    PauseJobResult self,
     SseSerializer serializer,
   );
 
@@ -798,6 +851,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_project_plan_dto(
     ProjectPlanDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_provider_version_dto(
+    ProviderVersionDto self,
     SseSerializer serializer,
   );
 

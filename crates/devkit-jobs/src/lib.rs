@@ -30,7 +30,7 @@ pub use environment::{
 };
 pub use error::JobsError;
 pub use events::JobEvent;
-pub use manager::{CancelOutcome, JobManager};
+pub use manager::{CancelOutcome, JobManager, PauseOutcome};
 pub use pipeline::{
     cleanup_abandoned, current_platform, uninstall_version, validate_installation, InstallReceipt,
     InstallSource, RealInstallConfig, ReceiptFile, RegistrySource, StageFailure, UninstallOutcome,

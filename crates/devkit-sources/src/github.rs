@@ -6,8 +6,8 @@ use devkit_core::manifest::{Architecture, ArtifactOs, InstallerKind};
 use serde::Deserialize;
 
 use crate::{
-    ArtifactSource, ResolveRequest, ResolvedArtifact, SourceError, SourceHttp, TargetPlatform,
-    VersionSelector,
+    ArtifactSource, ProviderVersion, ResolveRequest, ResolvedArtifact, SourceError, SourceHttp,
+    TargetPlatform, VersionSelector,
 };
 
 /// Committed provider definition: package ID → official GitHub repository.
@@ -22,6 +22,10 @@ struct GithubAsset {
     name: String,
     size: u64,
     browser_download_url: String,
+    /// GitHub's authoritative asset digest (ADR 0013), used when no
+    /// publisher checksum file exists.
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -29,6 +33,8 @@ struct GithubRelease {
     tag_name: String,
     draft: bool,
     prerelease: bool,
+    #[serde(default)]
+    published_at: String,
     assets: Vec<GithubAsset>,
 }
 
@@ -113,7 +119,7 @@ impl GithubSource {
 impl ArtifactSource for GithubSource {
     fn package_ids(&self) -> &[&str] {
         // Cannot return a slice of a const's IDs directly; use a static list.
-        &["devkit.utility.ripgrep", "devkit.utility.fd"]
+        &["devkit.utility.ripgrep"]
     }
 
     async fn resolve(
@@ -155,11 +161,22 @@ impl ArtifactSource for GithubSource {
         //   <64 hex>
         //   CertUtil: -hashfile command completed successfully.
         // Scan for the 64-hex token; never take a header word as the digest.
-        let sha256 = sidecar.and_then(|text| {
-            text.split_whitespace()
-                .find(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
-                .map(str::to_owned)
-        });
+        let sha256 = sidecar
+            .and_then(|text| {
+                text.split_whitespace()
+                    .find(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .map(str::to_owned)
+            })
+            .or_else(|| {
+                asset
+                    .digest
+                    .as_deref()
+                    .and_then(|value| value.strip_prefix("sha256:"))
+                    .filter(|value| {
+                        value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+                    .map(str::to_owned)
+            });
         let verification_limited = sha256.is_none();
 
         Ok(ResolvedArtifact {
@@ -178,5 +195,36 @@ impl ArtifactSource for GithubSource {
             source: "github".to_owned(),
             verification_limited,
         })
+    }
+
+    async fn versions(
+        &self,
+        package_id: &str,
+        platform: &TargetPlatform,
+        http: &dyn SourceHttp,
+    ) -> Result<Vec<ProviderVersion>, SourceError> {
+        let (owner, repo) = Self::repo(package_id)?;
+        let url = format!("https://api.github.com/repos/{owner}/{repo}/releases");
+        let body = http.get_text(&url).await?;
+        let releases: Vec<GithubRelease> = serde_json::from_str(&body)
+            .map_err(|error| SourceError::InvalidMetadata(error.to_string()))?;
+        let suffix = asset_suffix(package_id, platform);
+        Ok(releases
+            .into_iter()
+            .filter(|release| !release.draft)
+            .map(|release| ProviderVersion {
+                version: release.tag_name.clone(),
+                channel: if release.prerelease { "beta" } else { "stable" }.to_owned(),
+                release_date: Some(
+                    release.published_at[..10.min(release.published_at.len())].to_owned(),
+                ),
+                available_on_platform: suffix.is_some()
+                    && release.assets.iter().any(|asset| {
+                        suffix
+                            .map(|value| asset.name.ends_with(value))
+                            .unwrap_or(false)
+                    }),
+            })
+            .collect())
     }
 }

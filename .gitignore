@@ -34,3 +34,6 @@ venv/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local documentation notes (not part of the tracked repository)
+.note/

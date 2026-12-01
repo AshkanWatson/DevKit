@@ -334,6 +334,53 @@ async fn github_resolves_ripgrep_with_sidecar_checksum() {
 }
 
 #[tokio::test]
+async fn flutter_lists_official_versions_for_the_current_platform() {
+    let source = FlutterSource;
+    let http = flutter_http();
+    let versions = source
+        .versions(
+            "devkit.framework.flutter",
+            &platform(ArtifactOs::Windows, Architecture::X64),
+            &http,
+        )
+        .await
+        .unwrap();
+    assert_eq!(versions.len(), 4);
+    assert_eq!(versions[0].version, "3.50.1");
+    assert_eq!(versions[0].channel, "stable");
+    assert!(versions[0].available_on_platform);
+    assert_eq!(versions[0].release_date.as_deref(), Some("2026-11-20"));
+    // The macOS arm64 row is a duplicate version and must not appear twice.
+    let macos = source
+        .versions(
+            "devkit.framework.flutter",
+            &platform(ArtifactOs::Macos, Architecture::Arm64),
+            &http,
+        )
+        .await
+        .unwrap();
+    assert_eq!(macos.len(), 1);
+}
+
+#[tokio::test]
+async fn github_lists_official_releases_with_sidecar_status() {
+    let source = GithubSource;
+    let http = github_http();
+    let versions = source
+        .versions(
+            "devkit.utility.ripgrep",
+            &platform(ArtifactOs::Windows, Architecture::X64),
+            &http,
+        )
+        .await
+        .unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].version, "14.1.1");
+    assert_eq!(versions[0].channel, "stable");
+    assert!(versions[0].available_on_platform);
+}
+
+#[tokio::test]
 async fn resolver_dispatches_to_the_registered_provider() {
     let resolver =
         SourceResolver::new(vec![Box::new(FlutterSource), Box::new(GithubSource)]).unwrap();

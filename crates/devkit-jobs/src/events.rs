@@ -15,6 +15,12 @@ pub struct JobEvent {
     pub stage: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<f64>,
+    /// Real cumulative bytes downloaded at this event (download stages only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes_downloaded: Option<u64>,
+    /// Declared artifact size for these bytes (download stages only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
     /// Safe for display and logs.
     pub message: String,
     /// Stable code string (`"NETWORK_ERROR"`, ...) when the event

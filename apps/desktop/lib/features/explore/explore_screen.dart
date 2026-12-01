@@ -10,6 +10,8 @@ import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/global_search.dart';
 import '../../core/widgets/package_card.dart';
 
+import 'official_source_card.dart';
+
 /// Explore destination (DESIGN.md §4): prominent search, category filter
 /// chips, and package cards. Search query and category survive navigating
 /// away and back (StatefulShellRoute keeps branch state).
@@ -179,6 +181,7 @@ class _ExploreBody extends ConsumerWidget {
                   },
                 ),
         ),
+        const OfficialSourceCard(),
       ],
     );
   }

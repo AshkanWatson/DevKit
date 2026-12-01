@@ -178,6 +178,7 @@ fn config(
         managed_root: env.managed_root.path().to_path_buf(),
         transport: ReqwestDownloadHttp::new().unwrap(),
         source,
+        pause: devkit_download::PauseToken::default(),
         limits: ArchiveLimits::default(),
         vendor_runner: Box::new(ProcessExeRunner),
         validation_hook: hook,
@@ -246,6 +247,22 @@ fn repo_row(env: &TestEnv, version: &str) -> Option<InstalledRecord> {
 // End-to-end happy path
 // ---------------------------------------------------------------------------
 
+fn walk_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk_files(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
 #[test]
 fn end_to_end_install_downloads_extracts_registers_and_validates() {
     let bytes = happy_zip();
@@ -262,6 +279,20 @@ fn end_to_end_install_downloads_extracts_registers_and_validates() {
         .unwrap();
 
     assert_eq!(manager.wait(&job_id).unwrap(), RunOutcome::Completed);
+
+    // The downloaded cache (`.artifact.bin` and `.part`) is deleted after
+    // extraction; only the installed package tree remains under the root.
+    let leftover: Vec<_> = walk_files(env.managed_root.path())
+        .into_iter()
+        .filter(|path| {
+            path.to_string_lossy().ends_with(".artifact.bin")
+                || path.to_string_lossy().ends_with(".part")
+        })
+        .collect();
+    assert!(
+        leftover.is_empty(),
+        "download cache left behind: {leftover:?}"
+    );
 
     // Event chain walks the documented machine with real download
     // progress fractions (no "(simulated)" anywhere).
@@ -974,3 +1005,149 @@ fn validate_installation_rejects_tampered_files_and_missing_entry_points() {
 // Keep ReceiptFile in the import set used by the receipt assertions.
 #[allow(dead_code)]
 fn assert_receipt_file_shape(_file: &ReceiptFile) {}
+
+/// ADR 0011: a real job pauses mid-download, preserves partial bytes, then
+/// resumes with HTTP Range and completes with the original SHA-256.
+/// Builds a valid archive with a deterministic payload large enough that
+/// the fixture server's trickle reader produces several download chunks.
+fn large_zip(size: usize) -> Vec<u8> {
+    let payload: Vec<u8> = (0..size).map(|index| (index % 251) as u8).collect();
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    writer.start_file("app/bin/tool.exe", options).unwrap();
+    use std::io::Write;
+    writer.write_all(&payload).unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
+#[test]
+fn real_job_pauses_and_resumes_with_the_same_checksum() {
+    // A larger archive so the trickle server produces several real chunks.
+    let bytes = large_zip(16 * 1024);
+    let port = spawn_range_trickling(bytes.clone());
+    let env = TestEnv::new();
+    seed_catalog(&env);
+    let manager = env.manager();
+    let job_id = manager
+        .enqueue_real_install(
+            config(&env, fixture_source(port, &bytes), None),
+            PACKAGE_ID,
+            "1.0.0",
+        )
+        .unwrap();
+
+    // Wait for real byte progress, then pause.
+    let mut paused = false;
+    for _ in 0..400 {
+        let events = devkit_jobs::JobStore::new(env.db().connection())
+            .events_since(&job_id, 0)
+            .unwrap();
+        if events
+            .iter()
+            .any(|event| event.stage == "DOWNLOADING" && event.bytes_downloaded.unwrap_or(0) > 0)
+        {
+            let outcome = manager.pause_job(&job_id).unwrap();
+            assert_eq!(
+                outcome,
+                devkit_jobs::PauseOutcome::Accepted,
+                "unexpected pause outcome; events: {:?}",
+                events
+            );
+            paused = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(paused, "download never reported real byte progress");
+
+    // Wait until the engine has actually stopped at a chunk boundary.
+    let mut stopped = false;
+    for _ in 0..400 {
+        let events = devkit_jobs::JobStore::new(env.db().connection())
+            .events_since(&job_id, 0)
+            .unwrap();
+        if events.iter().any(|event| event.stage == "PAUSED") {
+            stopped = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(stopped, "PAUSED event was never recorded");
+    assert_eq!(
+        manager.pause_job(&job_id).unwrap(),
+        devkit_jobs::PauseOutcome::NotPausable
+    );
+
+    assert_eq!(
+        manager.resume_job(&job_id).unwrap(),
+        devkit_jobs::PauseOutcome::Accepted
+    );
+    manager.wait(&job_id).unwrap();
+
+    let events = devkit_jobs::JobStore::new(env.db().connection())
+        .events_since(&job_id, 0)
+        .unwrap();
+    assert!(
+        events.iter().any(|event| event.stage == "DOWNLOADING"
+            && event.seq > events.iter().find(|e| e.stage == "PAUSED").unwrap().seq),
+        "resume must re-enter DOWNLOADING"
+    );
+    assert!(
+        events.iter().any(|event| event.stage == "COMPLETED"),
+        "job did not complete; events: {:?}",
+        events
+    );
+    let paused_event = events.iter().find(|event| event.stage == "PAUSED").unwrap();
+    assert!(paused_event.bytes_downloaded.unwrap_or(0) > 0);
+    assert_eq!(paused_event.size_bytes, Some(bytes.len() as u64));
+}
+
+/// Range-aware trickle server (loopback fixture only).
+fn spawn_range_trickling(bytes: Vec<u8>) -> u16 {
+    let server = tiny_http::Server::http("127.0.0.1:0").expect("bind loopback fixture server");
+    let port = match server.server_addr() {
+        tiny_http::ListenAddr::IP(address) => address.port(),
+        #[allow(unreachable_patterns)]
+        other => panic!("unexpected listen address: {other:?}"),
+    };
+    std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let header = request
+                .headers()
+                .iter()
+                .find(|header| header.field.equiv("Range"))
+                .and_then(|header| header.value.as_str().strip_prefix("bytes="))
+                .and_then(|value| value.strip_suffix('-'))
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(0);
+            let remaining = bytes[header..].to_vec();
+            let total = bytes.len();
+            let mut response = tiny_http::Response::new(
+                if header > 0 {
+                    tiny_http::StatusCode(206)
+                } else {
+                    tiny_http::StatusCode(200)
+                },
+                Vec::new(),
+                Trickle {
+                    bytes: remaining.clone(),
+                    position: 0,
+                },
+                None,
+                None,
+            );
+            if header > 0 {
+                response = response.with_header(
+                    tiny_http::Header::from_bytes(
+                        &b"Content-Range"[..],
+                        format!("bytes {header}-{}/{}", total - 1, total).as_bytes(),
+                    )
+                    .unwrap(),
+                );
+            }
+            let _ = request.respond(response);
+        }
+    });
+    port
+}

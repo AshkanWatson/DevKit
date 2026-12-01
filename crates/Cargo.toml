@@ -56,3 +56,5 @@ windows-sys = { version = "0.61", features = [
 ] }
 # P5-09: provider metadata resolution needs async traits.
 async-trait = "0.1"
+# P5 follow-up: Rust toolchain channel manifest is TOML (official source).
+toml = "0.8"

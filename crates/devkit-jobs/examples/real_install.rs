@@ -122,6 +122,7 @@ fn main() {
                 source: RealVendorSource {
                     artifact: real_artifact(),
                 },
+                pause: devkit_download::PauseToken::default(),
                 limits: ArchiveLimits::default(),
                 vendor_runner: Box::new(devkit_install::ProcessExeRunner),
                 validation_hook: None,

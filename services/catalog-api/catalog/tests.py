@@ -272,31 +272,22 @@ class SeedRealCatalogTests(TestCase):
 
         call_command("seed_real_catalog", verbosity=0)
 
-    def test_seeds_only_verified_published_packages(self):
+    def test_seeds_three_real_published_packages(self):
         packages = Package.objects.filter(is_published=True)
         self.assertEqual(
             {p.id for p in packages},
-            {
-                "devkit.lang.python",
-                "devkit.utility.ripgrep",
-                "devkit.utility.fd",
-                "devkit.framework.flutter",
-            },
+            {"devkit.lang.python", "devkit.utility.ripgrep", "devkit.utility.fd"},
         )
         self.assertEqual(packages.count(), Package.objects.count())
 
     def test_seeded_artifacts_are_publishable_shape(self):
         artifacts = Artifact.objects.all()
-        # Python, ripgrep, fd + four verified Flutter platform archives.
-        self.assertEqual(artifacts.count(), 7)
+        self.assertEqual(artifacts.count(), 3)
         for artifact in artifacts:
             self.assertTrue(artifact.url.startswith("https://"))
             self.assertEqual(len(artifact.sha256), 64)
             self.assertGreater(artifact.size_bytes, 0)
-            # Windows artifacts end in .exe; Flutter's macOS/Linux entry
-            # points at the extensionless `flutter/bin/flutter` script.
-            self.assertTrue(artifact.executable_relative_path)
-            self.assertNotIn("..", artifact.executable_relative_path)
+            self.assertTrue(artifact.executable_relative_path.endswith(".exe"))
             # Versioned vendor releases only — never "latest" redirects.
             self.assertNotIn("latest", artifact.url)
 
@@ -304,13 +295,13 @@ class SeedRealCatalogTests(TestCase):
         from django.core.management import call_command
 
         call_command("seed_real_catalog", verbosity=0)
-        self.assertEqual(Package.objects.count(), 4)
-        self.assertEqual(Artifact.objects.count(), 7)
-        self.assertEqual(PackageVersion.objects.count(), 4)
+        self.assertEqual(Package.objects.count(), 3)
+        self.assertEqual(Artifact.objects.count(), 3)
+        self.assertEqual(PackageVersion.objects.count(), 3)
 
     def test_seeded_packages_are_visible_via_the_public_api(self):
         payload = json.loads(self.client.get("/api/v1/catalog/packages").content)
-        self.assertEqual(payload["count"], 4)
+        self.assertEqual(payload["count"], 3)
         ids = {item["id"] for item in payload["results"]}
         self.assertIn("devkit.lang.python", ids)
         manifest = json.loads(
@@ -321,3 +312,123 @@ class SeedRealCatalogTests(TestCase):
         artifact = manifest["versions"][0]["artifacts"][0]
         self.assertTrue(artifact["url"].startswith("https://github.com/"))
         self.assertIn("executable_relative_path", artifact)
+
+
+FLUTTER_FIXTURE = {
+    "base_url": "https://storage.googleapis.com/flutter_infra_release/releases",
+    "releases": [
+        {
+            "version": "3.50.1",
+            "channel": "stable",
+            "release_date": "2026-11-20T00:20:12.723196Z",
+            "dart_sdk_arch": "x64",
+            "archive": "stable/windows/flutter_windows_3.50.1-stable.zip",
+            "sha256": "33c1e3d4dd08f1136ddb9c7976cfd2b0ab20296f1565b78ba176a4cbb4e140eb",
+        }
+    ],
+}
+RIPGREP_FIXTURE = [
+    {
+        "tag_name": "14.1.1",
+        "draft": False,
+        "prerelease": False,
+        "published_at": "2024-09-09T02:28:54Z",
+        "assets": [
+            {
+                "name": "ripgrep-14.1.1-x86_64-pc-windows-msvc.zip",
+                "size": 2058893,
+                "browser_download_url": (
+                    "https://github.com/BurntSushi/ripgrep/releases/download/"
+                    "14.1.1/ripgrep-14.1.1-x86_64-pc-windows-msvc.zip"
+                ),
+            }
+        ],
+    }
+]
+SIDECAR_FIXTURE = (
+    "SHA256 hash of ripgrep-14.1.1-x86_64-pc-windows-msvc.zip:\n"
+    "d0f534024c42afd6cb4d38907c25cd2b249b79bbe6cc1dbee8e3e37c2b6e25a1\n"
+    "CertUtil: -hashfile command completed successfully.\n"
+)
+
+
+class OfficialSourceSyncTests(TestCase):
+    """The catalog learns official versions from live metadata, never by hand.
+
+    All HTTP is replaced with in-memory fixtures (testing-strategy.md rule 1).
+    """
+
+    def setUp(self):
+        from django.core.management import call_command
+
+        self.call_command = call_command
+        self.patches = []
+
+    def _run_sync(self, head_length=None):
+        from unittest.mock import patch
+
+        from catalog.management.commands import sync_official_sources as sync
+
+        def fake_fetch(url):
+            if "releases_windows.json" in url or "releases_macos.json" in url:
+                return json.dumps(FLUTTER_FIXTURE)
+            if url == sync.FLUTTER_MANIFESTS["linux"]:
+                return json.dumps({"base_url": sync.FLUTTER_BASE, "releases": []})
+            if url == sync.RIPGREP_RELEASES:
+                return json.dumps(RIPGREP_FIXTURE)
+            if url.endswith(".sha256"):
+                return SIDECAR_FIXTURE
+            self.fail(f"unexpected official metadata URL: {url}")
+
+        def fake_head(url):
+            return 1_869_410_092 if head_length is None else head_length(url)
+
+        with patch.object(sync, "fetch_text", fake_fetch), patch.object(
+            sync, "fetch_head_length", fake_head
+        ):
+            self.call_command("sync_official_sources", verbosity=0)
+
+    def test_sync_reads_flutter_and_ripgrep_from_official_metadata(self):
+        self._run_sync()
+        flutter = Package.objects.get(id="devkit.framework.flutter")
+        self.assertTrue(flutter.is_published)
+        version = PackageVersion.objects.get(package=flutter, version="3.50.1")
+        artifact = Artifact.objects.get(package_version=version, os="windows")
+        self.assertEqual(
+            artifact.url,
+            "https://storage.googleapis.com/flutter_infra_release/releases/"
+            "stable/windows/flutter_windows_3.50.1-stable.zip",
+        )
+        self.assertEqual(artifact.size_bytes, 1_869_410_092)
+        self.assertEqual(
+            artifact.sha256,
+            "33c1e3d4dd08f1136ddb9c7976cfd2b0ab20296f1565b78ba176a4cbb4e140eb",
+        )
+        ripgrep = Package.objects.get(id="devkit.utility.ripgrep")
+        self.assertTrue(ripgrep.is_published)
+        rg_artifact = Artifact.objects.get(package_version__package=ripgrep)
+        self.assertEqual(
+            rg_artifact.sha256,
+            "d0f534024c42afd6cb4d38907c25cd2b249b79bbe6cc1dbee8e3e37c2b6e25a1",
+        )
+
+    def test_sync_skips_artifacts_without_an_authoritative_size(self):
+        self._run_sync(head_length=lambda _url: None)
+        self.assertFalse(Package.objects.filter(id="devkit.framework.flutter").exists())
+
+    def test_checksum_sidecar_is_parsed_past_its_header(self):
+        from catalog.management.commands.sync_official_sources import (
+            _checksum_from_sidecar,
+        )
+
+        self.assertEqual(
+            _checksum_from_sidecar(SIDECAR_FIXTURE),
+            "d0f534024c42afd6cb4d38907c25cd2b249b79bbe6cc1dbee8e3e37c2b6e25a1",
+        )
+
+    def test_non_https_metadata_urls_are_rejected(self):
+        from catalog.management.commands.sync_official_sources import _https_only
+
+        with self.assertRaises(Exception):
+            _https_only("http://storage.googleapis.com/releases.json")
+

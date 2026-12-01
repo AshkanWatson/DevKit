@@ -33,9 +33,10 @@ pub mod error;
 pub mod http;
 pub mod verify;
 
-pub use cancel::CancelToken;
+pub use cancel::{CancelToken, PauseToken};
 pub use error::DownloadError;
 pub use http::{ChunkStream, DownloadHttp, ReqwestDownloadHttp, Response};
 pub use verify::{
-    download_and_verify, download_and_verify_with_progress, DownloadRequest, Downloaded,
+    download_and_verify, download_and_verify_with_pause, download_and_verify_with_progress,
+    DownloadRequest, Downloaded,
 };

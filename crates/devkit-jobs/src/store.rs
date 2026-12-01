@@ -108,6 +108,23 @@ impl<'a> JobStore<'a> {
         message: &str,
         error_code: Option<&str>,
     ) -> Result<JobEvent, JobsError> {
+        self.record_event_with_metrics(job_id, stage, progress, message, error_code, None, None)
+    }
+
+    /// Same as [`Self::record_event`] with real byte metrics (ADR 0011).
+    /// Metrics are `None` outside download progress, so the UI never has to
+    /// synthesize a byte count, speed or ETA.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_event_with_metrics(
+        &self,
+        job_id: &str,
+        stage: Stage,
+        progress: Option<f64>,
+        message: &str,
+        error_code: Option<&str>,
+        bytes_downloaded: Option<u64>,
+        size_bytes: Option<u64>,
+    ) -> Result<JobEvent, JobsError> {
         if let Some(progress) = progress {
             if !(0.0..=1.0).contains(&progress) {
                 return Err(JobsError::Internal(format!(
@@ -125,8 +142,9 @@ impl<'a> JobStore<'a> {
         )?;
         tx.execute(
             "INSERT INTO installation_events
-                (job_id, seq, timestamp, stage, progress, message, error_code)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                (job_id, seq, timestamp, stage, progress, message, error_code,
+                 bytes_downloaded, size_bytes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 job_id,
                 seq,
@@ -135,6 +153,8 @@ impl<'a> JobStore<'a> {
                 progress,
                 message,
                 error_code,
+                bytes_downloaded.map(|value| value as i64),
+                size_bytes.map(|value| value as i64),
             ],
         )?;
         tx.execute(
@@ -164,6 +184,8 @@ impl<'a> JobStore<'a> {
             timestamp,
             stage: stage.as_str().to_string(),
             progress,
+            bytes_downloaded,
+            size_bytes,
             message: message.to_string(),
             error_code: error_code.map(|c| c.to_string()),
         })
@@ -232,7 +254,8 @@ impl<'a> JobStore<'a> {
         last_seen_seq: i64,
     ) -> Result<Vec<JobEvent>, JobsError> {
         let mut stmt = self.conn.prepare(
-            "SELECT job_id, seq, timestamp, stage, progress, message, error_code
+            "SELECT job_id, seq, timestamp, stage, progress, message, error_code,
+                    bytes_downloaded, size_bytes
              FROM installation_events
              WHERE job_id = ?1 AND seq > ?2
              ORDER BY seq",
@@ -246,6 +269,8 @@ impl<'a> JobStore<'a> {
                 progress: row.get(4)?,
                 message: row.get(5)?,
                 error_code: row.get(6)?,
+                bytes_downloaded: row.get::<_, Option<i64>>(7)?.map(|value| value as u64),
+                size_bytes: row.get::<_, Option<i64>>(8)?.map(|value| value as u64),
             })
         })?;
         let mut events = Vec::new();
@@ -253,6 +278,31 @@ impl<'a> JobStore<'a> {
             events.push(row?);
         }
         Ok(events)
+    }
+
+    /// Deletes a terminal job and its event log (P5-10 history cleanup).
+    /// Returns false when the job does not exist. Callers must refuse to
+    /// delete active jobs; this method only removes rows.
+    pub fn delete_job(&self, job_id: &str) -> Result<bool, JobsError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let count: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM installation_jobs WHERE id = ?1",
+            params![job_id],
+            |row| row.get(0),
+        )?;
+        if count == 0 {
+            return Ok(false);
+        }
+        tx.execute(
+            "DELETE FROM installation_events WHERE job_id = ?1",
+            params![job_id],
+        )?;
+        tx.execute(
+            "DELETE FROM installation_jobs WHERE id = ?1",
+            params![job_id],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Highest recorded `seq` for a job (0 when unknown).

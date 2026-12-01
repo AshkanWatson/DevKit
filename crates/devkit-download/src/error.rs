@@ -54,6 +54,11 @@ pub enum DownloadError {
     #[error("download cancelled")]
     Cancelled,
 
+    /// Pause was requested at a chunk boundary (ADR 0011). The partial file
+    /// is preserved with `bytes` valid bytes so resume can continue it.
+    #[error("download paused after {bytes} bytes")]
+    Paused { bytes: u64 },
+
     /// Filesystem failure while staging the artifact.
     #[error("staging file failure: {0}")]
     Io(#[source] std::io::Error),

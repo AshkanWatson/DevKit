@@ -9,7 +9,7 @@ import 'error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `enqueue_real_install`, `event_dto`, `job_context`, `job_dto`, `snapshot_all`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Starts a real install: the pipeline resolves the artifact from the
 /// catalog cache, downloads it (HTTPS-only, redirect policy), verifies
@@ -27,6 +27,26 @@ Future<String> startInstall({
 /// semantics); the job stops at the next safe boundary and rolls back.
 Future<CancelJobResult> cancelJob({required String jobId}) =>
     RustLib.instance.api.crateApiJobsCancelJob(jobId: jobId);
+
+/// Requests a cooperative pause of an in-flight download (ADR 0011).
+/// Only `DOWNLOADING` jobs can be paused; the engine stops at the next
+/// chunk boundary and records real byte counts in a `PAUSED` event.
+Future<PauseJobResult> pauseJob({required String jobId}) =>
+    RustLib.instance.api.crateApiJobsPauseJob(jobId: jobId);
+
+/// Resumes a paused download from its preserved partial bytes (ADR 0011).
+Future<PauseJobResult> resumeJob({required String jobId}) =>
+    RustLib.instance.api.crateApiJobsResumeJob(jobId: jobId);
+
+/// Removes a terminal job's persisted record and event log (P5-10).
+/// Active jobs are refused — the job center may not hide running work.
+Future<bool> removeJobRecord({required String jobId}) =>
+    RustLib.instance.api.crateApiJobsRemoveJobRecord(jobId: jobId);
+
+/// Managed-root directory of the artifact a job installed (P5-10
+/// "open directory"). Returns null when no installed receipt exists.
+Future<String?> jobInstallDirectory({required String jobId}) =>
+    RustLib.instance.api.crateApiJobsJobInstallDirectory(jobId: jobId);
 
 /// One job snapshot from the persisted store (null when unknown).
 Future<JobDto?> getJob({required String jobId}) =>
@@ -154,6 +174,12 @@ class JobEventDto {
   /// an indeterminate stage, never a fake percentage).
   final double? progress;
 
+  /// Real cumulative bytes downloaded at this event (null outside downloads).
+  final BigInt? bytesDownloaded;
+
+  /// Declared artifact size for those bytes (null outside downloads).
+  final BigInt? sizeBytes;
+
   /// Safe for display and logs.
   final String message;
 
@@ -166,6 +192,8 @@ class JobEventDto {
     required this.timestamp,
     required this.stage,
     this.progress,
+    this.bytesDownloaded,
+    this.sizeBytes,
     required this.message,
     this.errorCode,
   });
@@ -177,6 +205,8 @@ class JobEventDto {
       timestamp.hashCode ^
       stage.hashCode ^
       progress.hashCode ^
+      bytesDownloaded.hashCode ^
+      sizeBytes.hashCode ^
       message.hashCode ^
       errorCode.hashCode;
 
@@ -190,6 +220,19 @@ class JobEventDto {
           timestamp == other.timestamp &&
           stage == other.stage &&
           progress == other.progress &&
+          bytesDownloaded == other.bytesDownloaded &&
+          sizeBytes == other.sizeBytes &&
           message == other.message &&
           errorCode == other.errorCode;
+}
+
+/// Result of a pause/resume request (ADR 0011). Acceptance confirms the
+/// flag changed, not that the engine has already stopped.
+enum PauseJobResult {
+  accepted,
+
+  /// The job is not in the download/paused stage.
+  notPausable,
+  alreadyFinished,
+  unknownJob,
 }

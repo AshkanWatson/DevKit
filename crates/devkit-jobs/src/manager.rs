@@ -39,6 +39,19 @@ pub enum CancelOutcome {
     UnknownJob,
 }
 
+/// Result of a pause/resume request (ADR 0011). Acceptance only means the
+/// flag was set/cleared — the job acts at the next chunk boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseOutcome {
+    Accepted,
+    /// The job is not in a pausable stage (only DOWNLOADING is).
+    NotPausable,
+    /// No such job.
+    UnknownJob,
+    /// The job is already terminal or not owned by this manager.
+    AlreadyFinished,
+}
+
 pub struct JobManager {
     db_path: PathBuf,
     /// Managed root for the real install pipeline (P3-03). When known,
@@ -46,6 +59,8 @@ pub struct JobManager {
     managed_root: Option<PathBuf>,
     /// Cooperative cancel flags of running jobs.
     running: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Cooperative pause flags of running real installs (ADR 0011).
+    paused: Mutex<HashMap<String, Arc<AtomicBool>>>,
     handles: Mutex<HashMap<String, std::thread::JoinHandle<()>>>,
 }
 
@@ -67,6 +82,7 @@ impl JobManager {
             db_path: path.to_path_buf(),
             managed_root: managed_root.map(Path::to_path_buf),
             running: Mutex::new(HashMap::new()),
+            paused: Mutex::new(HashMap::new()),
             handles: Mutex::new(HashMap::new()),
         };
         manager.recover_orphaned_jobs()?;
@@ -135,6 +151,7 @@ impl JobManager {
         RealInstallConfig<T, S>: Send + 'static,
     {
         let job_id = uuid::Uuid::new_v4().to_string();
+        let mut config = config;
         {
             let db = devkit_registry::Database::open(&self.db_path)?;
             JobStore::new(db.connection()).create_job(
@@ -147,10 +164,16 @@ impl JobManager {
         }
 
         let cancel = Arc::new(AtomicBool::new(false));
+        let pause = Arc::new(AtomicBool::new(false));
+        config.pause = devkit_download::PauseToken::from_shared(pause.clone());
         self.running
             .lock()
             .expect("running map lock")
             .insert(job_id.clone(), cancel.clone());
+        self.paused
+            .lock()
+            .expect("paused map lock")
+            .insert(job_id.clone(), pause);
 
         let db_path = self.db_path.clone();
         let thread_job_id = job_id.clone();
@@ -215,6 +238,76 @@ impl JobManager {
         }
     }
 
+    /// Requests a cooperative pause (ADR 0011). Accepted only while the job
+    /// is downloading; the engine stops at the next chunk boundary and
+    /// records a `PAUSED` event with real byte counts.
+    pub fn pause_job(&self, job_id: &str) -> Result<PauseOutcome, JobsError> {
+        if !self.job_in_stage(job_id, Stage::Downloading)? {
+            return Ok(self.classify_control(job_id));
+        }
+        let paused = self.paused.lock().expect("paused map lock");
+        match paused.get(job_id) {
+            Some(flag) => {
+                flag.store(true, Ordering::Relaxed);
+                Ok(PauseOutcome::Accepted)
+            }
+            None => Ok(PauseOutcome::NotPausable),
+        }
+    }
+
+    /// Clears the pause flag; the engine resumes from the preserved partial
+    /// bytes with an HTTP Range request (ADR 0011).
+    pub fn resume_job(&self, job_id: &str) -> Result<PauseOutcome, JobsError> {
+        if !self.job_in_stage(job_id, Stage::Paused)? {
+            return Ok(self.classify_control(job_id));
+        }
+        let paused = self.paused.lock().expect("paused map lock");
+        match paused.get(job_id) {
+            Some(flag) => {
+                flag.store(false, Ordering::Relaxed);
+                Ok(PauseOutcome::Accepted)
+            }
+            None => Ok(PauseOutcome::NotPausable),
+        }
+    }
+
+    fn job_in_stage(&self, job_id: &str, stage: Stage) -> Result<bool, JobsError> {
+        let db = devkit_registry::Database::open(&self.db_path)?;
+        let snapshot = JobStore::new(db.connection()).get_job(job_id)?;
+        Ok(snapshot
+            .and_then(|job| Stage::parse(&job.state))
+            .map(|current| current == stage)
+            .unwrap_or(false))
+    }
+
+    fn classify_control(&self, job_id: &str) -> PauseOutcome {
+        let owned = self
+            .paused
+            .lock()
+            .expect("paused map lock")
+            .contains_key(job_id)
+            || self
+                .running
+                .lock()
+                .expect("running map lock")
+                .contains_key(job_id);
+        let db = match devkit_registry::Database::open(&self.db_path) {
+            Ok(db) => db,
+            Err(_) => return PauseOutcome::UnknownJob,
+        };
+        let state = JobStore::new(db.connection())
+            .get_job(job_id)
+            .ok()
+            .flatten()
+            .and_then(|job| Stage::parse(&job.state));
+        match state {
+            None => PauseOutcome::UnknownJob,
+            Some(stage) if stage.is_terminal() => PauseOutcome::AlreadyFinished,
+            Some(_) if !owned => PauseOutcome::AlreadyFinished,
+            Some(_) => PauseOutcome::NotPausable,
+        }
+    }
+
     /// Wait for a job's thread to finish (used by tests and graceful
     /// shutdown; the UI instead polls the event log).
     pub fn wait(&self, job_id: &str) -> Result<RunOutcome, JobsError> {
@@ -227,6 +320,7 @@ impl JobManager {
             .lock()
             .expect("running map lock")
             .remove(job_id);
+        self.paused.lock().expect("paused map lock").remove(job_id);
         match handle {
             None => Err(JobsError::Internal(format!(
                 "job {job_id} is not owned by this manager"

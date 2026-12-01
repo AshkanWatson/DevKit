@@ -79,6 +79,17 @@ abstract interface class JobsRepository {
   /// boundary; this returns immediately.
   Future<void> cancelJob(String jobId);
 
+  /// Pause/resume an in-flight download (ADR 0011). Both are cooperative:
+  /// acceptance means the flag changed, not that the engine already stopped.
+  Future<bool> pauseJob(String jobId);
+  Future<bool> resumeJob(String jobId);
+
+  /// Remove a terminal job from persisted history. Active jobs are refused.
+  Future<bool> removeJobRecord(String jobId);
+
+  /// Managed-root install directory for a job's installed version, or null.
+  Future<String?> jobInstallDirectory(String jobId);
+
   /// Applies a reviewed profile: enqueues one real install job per selected
   /// package and returns the job list to watch plus everything skipped
   /// (P4-03). Installing does not activate or change PATH.

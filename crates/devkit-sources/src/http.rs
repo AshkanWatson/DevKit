@@ -81,6 +81,13 @@ impl SourceHttp for ReqwestSourceHttp {
         let response = response
             .error_for_status()
             .map_err(|error| SourceError::Http(error.to_string()))?;
-        Ok(response.content_length())
+        // For HEAD responses reqwest's `content_length()` reports the
+        // (empty) body length, not the declared resource size. Read the
+        // raw header, which is the authoritative Content-Length of the GET.
+        Ok(response
+            .headers()
+            .get(reqwest::header::CONTENT_LENGTH)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok()))
     }
 }

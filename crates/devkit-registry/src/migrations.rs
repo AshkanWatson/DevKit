@@ -25,11 +25,18 @@ pub struct Migration {
 /// (the documented baseline DDL includes it), and every later migration
 /// runs against a database where the table already exists. `apply` records
 /// each applied version in that table after the migration SQL succeeds.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "baseline_v1",
-    sql: include_str!("migrations/0001_baseline_v1.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "baseline_v1",
+        sql: include_str!("migrations/0001_baseline_v1.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "download_metrics",
+        sql: include_str!("migrations/0002_download_metrics.sql"),
+    },
+];
 
 /// Apply `migrations` to `conn`, in order, skipping already-applied
 /// versions. Returns the recorded migration versions after applying.

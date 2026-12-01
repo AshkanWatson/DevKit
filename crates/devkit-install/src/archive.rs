@@ -83,6 +83,8 @@ pub enum ArchiveFormat {
     Tar,
     /// gzip-compressed tar.
     TarGz,
+    /// xz-compressed tar (Flutter's official Linux SDK archive).
+    TarXz,
 }
 
 /// Detects the container format from the first bytes of an artifact.
@@ -93,6 +95,8 @@ pub fn detect_format(prefix: &[u8]) -> Option<ArchiveFormat> {
         Some(ArchiveFormat::Zip)
     } else if prefix.starts_with(&[0x1f, 0x8b]) {
         Some(ArchiveFormat::TarGz)
+    } else if prefix.starts_with(&[0xfd, b'7', b'z', b'X', b'Z', 0x00]) {
+        Some(ArchiveFormat::TarXz)
     } else if prefix.len() >= 262 && &prefix[257..262] == b"ustar" {
         Some(ArchiveFormat::Tar)
     } else {
@@ -141,6 +145,11 @@ fn extract_from<R: Read + Seek>(
             reader.seek(SeekFrom::Start(0))?;
             let gz = flate2::read::GzDecoder::new(reader);
             extract_tar(gz, staging_dir, limits, cancel)
+        }
+        Some(ArchiveFormat::TarXz) => {
+            reader.seek(SeekFrom::Start(0))?;
+            let xz = xz2::read::XzDecoder::new(reader);
+            extract_tar(xz, staging_dir, limits, cancel)
         }
         None => Err(ArchiveError::UnsupportedFormat),
     }

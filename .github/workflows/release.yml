@@ -46,6 +46,10 @@ jobs:
     name: Test and build Windows
     needs: preflight
     runs-on: windows-latest
+    env:
+      # P5-04 / ADR 0012: secrets are never logged, committed or archived.
+      WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
+      WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -71,6 +75,22 @@ jobs:
         run: |
           cd apps/desktop
           flutter build windows --release
+      - name: Sign Windows executable when a certificate is configured
+        id: windows-sign-exe
+        if: env.WINDOWS_SIGNING_CERT != '' && env.WINDOWS_SIGNING_PASSWORD != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'devkit-signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT))
+          $source = "apps/desktop/build/windows/x64/runner/Release"
+          if (!(Test-Path $source)) { $source = "apps/desktop/build/windows/runner/Release" }
+          $signtool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe"
+          if (!(Test-Path $signtool)) { $signtool = (Get-Command signtool -ErrorAction Stop).Source }
+          & $signtool sign /f $pfx /p $env:WINDOWS_SIGNING_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "$source\devkit.exe"
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed for devkit.exe" }
+          Remove-Item $pfx -Force
+          "windows-exe=SIGNED" | Out-File -FilePath signing-status-windows.txt -Encoding utf8
       - name: Package Windows output (portable zip)
         shell: pwsh
         run: |
@@ -87,6 +107,25 @@ jobs:
           $version = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $Matches[1] } else { "0.1.0" }
           & $iscc /DAPP_VERSION=$version packaging\windows\devkit.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Sign Windows setup installer when a certificate is configured
+        if: env.WINDOWS_SIGNING_CERT != '' && env.WINDOWS_SIGNING_PASSWORD != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'devkit-signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT))
+          $signtool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe"
+          if (!(Test-Path $signtool)) { $signtool = (Get-Command signtool -ErrorAction Stop).Source }
+          & $signtool sign /f $pfx /p $env:WINDOWS_SIGNING_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "packaging\windows\Output\DevKit-Windows-x64-setup.exe"
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed for setup installer" }
+          Remove-Item $pfx -Force
+          "windows-setup=SIGNED" | Out-File -FilePath signing-status-windows.txt -Append -Encoding utf8
+      - name: Record unsigned Windows status when no certificate is configured
+        if: env.WINDOWS_SIGNING_CERT == '' || env.WINDOWS_SIGNING_PASSWORD == ''
+        shell: pwsh
+        run: |
+          "windows-exe=UNSIGNED (no WINDOWS_SIGNING_CERT secret)" | Out-File -FilePath signing-status-windows.txt -Encoding utf8
+          "windows-setup=UNSIGNED (no WINDOWS_SIGNING_CERT secret)" | Out-File -FilePath signing-status-windows.txt -Append -Encoding utf8
       - name: Windows artifact smoke validation
         shell: pwsh
         run: |
@@ -109,11 +148,22 @@ jobs:
         with:
           name: DevKit-Windows-test-results
           path: DevKit-Windows-test-results.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signing-status-windows
+          path: signing-status-windows.txt
 
   build-macos:
     name: Test and build macOS
     needs: preflight
     runs-on: macos-latest
+    env:
+      # P5-04 / ADR 0012: secrets are used in a runner-only keychain.
+      MACOS_SIGNING_CERT: ${{ secrets.MACOS_SIGNING_CERT }}
+      MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -141,6 +191,36 @@ jobs:
           test -d "$APP"
           test -x "$APP/Contents/MacOS/devkit"
           hdiutil create -volname DevKit -srcfolder "$APP" -ov -format UDZO DevKit-macOS.dmg
+      - name: Sign and notarize macOS artifact when credentials are configured
+        if: env.MACOS_SIGNING_CERT != '' && env.MACOS_SIGNING_PASSWORD != '' && env.APPLE_ID != '' && env.APPLE_TEAM_ID != '' && env.APPLE_APP_PASSWORD != ''
+        run: |
+          set -euo pipefail
+          APP="apps/desktop/build/macos/Build/Products/Release/devkit.app"
+          KEYCHAIN="$RUNNER_TEMP/devkit-signing.keychain-db"
+          P12="$RUNNER_TEMP/devkit-signing.p12"
+          echo "$MACOS_SIGNING_CERT" | base64 --decode > "$P12"
+          security create-keychain -p "$MACOS_SIGNING_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$MACOS_SIGNING_PASSWORD" "$KEYCHAIN"
+          security import "$P12" -k "$KEYCHAIN" -P "$MACOS_SIGNING_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$MACOS_SIGNING_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN"
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          test -n "$IDENTITY"
+          codesign --deep --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+          codesign --verify --deep --strict "$APP"
+          rm -f DevKit-macOS.dmg
+          hdiutil create -volname DevKit -srcfolder "$APP" -ov -format UDZO DevKit-macOS.dmg
+          xcrun notarytool submit DevKit-macOS.dmg --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple DevKit-macOS.dmg
+          spctl -a -vv DevKit-macOS.dmg
+          rm -f "$P12"
+          security delete-keychain "$KEYCHAIN"
+          echo "macos-dmg=SIGNED and NOTARIZED" > signing-status-macos.txt
+      - name: Record unsigned macOS status when credentials are absent
+        if: env.MACOS_SIGNING_CERT == '' || env.MACOS_SIGNING_PASSWORD == '' || env.APPLE_ID == '' || env.APPLE_TEAM_ID == '' || env.APPLE_APP_PASSWORD == ''
+        run: |
+          echo "macos-dmg=UNSIGNED (Apple/Developer ID secrets not configured)" > signing-status-macos.txt
       - name: macOS artifact smoke validation
         run: |
           set -euo pipefail
@@ -153,6 +233,10 @@ jobs:
         with:
           name: DevKit-macOS
           path: DevKit-macOS.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signing-status-macos
+          path: signing-status-macos.txt
 
   build-linux:
     name: Test and build Linux
@@ -201,6 +285,12 @@ jobs:
         with:
           name: DevKit-Linux-x64
           path: DevKit-Linux-x64.tar.gz
+      - name: Record Linux signing status
+        run: echo "linux-tarball=UNSIGNED (no Linux signing contract in scope)" > signing-status-linux.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signing-status-linux
+          path: signing-status-linux.txt
 
   publish:
     name: Publish GitHub Release
@@ -221,16 +311,20 @@ jobs:
           sha256sum * > SHA256SUMS.txt
       - name: Release notes preamble
         run: |
-          cat > release-notes.md <<'EOF'
-          DevKit release artifacts: Windows (portable zip + Inno Setup installer),
-          macOS (.dmg), Linux (.tar.gz). SHA-256 checksums in SHA256SUMS.txt.
-
-          Note: the macOS .dmg is currently unsigned/notarization pending CI
-          signing credentials (P5-04); macOS Gatekeeper may require a manual
-          override until notarization is configured. Clean-machine launch
-          validation is part of this pipeline's artifact smoke checks; full
-          fresh-VM validation runs with the first tagged release.
-          EOF
+          {
+            echo "DevKit release artifacts: Windows (portable zip + Inno Setup installer),"
+            echo "macOS (.dmg), Linux (.tar.gz). SHA-256 checksums in SHA256SUMS.txt."
+            echo ""
+            echo "Signing status (ADR 0012), recorded by the build jobs:"
+            for marker in signing-status-windows.txt signing-status-macos.txt signing-status-linux.txt; do
+              if [ -f "$marker" ]; then sed 's/^/  /' "$marker"; else echo "  $marker=UNKNOWN"; fi
+            done
+            echo ""
+            echo "Unsigned artifacts have no signature claim: macOS Gatekeeper may require"
+            echo "a manual override. Clean-machine launch validation is part of this"
+            echo "pipeline's artifact smoke checks; full fresh-VM validation runs with"
+            echo "the first tagged release."
+          } > release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
           files: |

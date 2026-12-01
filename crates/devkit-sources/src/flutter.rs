@@ -11,8 +11,8 @@ use devkit_core::manifest::{Architecture, ArtifactOs, InstallerKind};
 use serde::Deserialize;
 
 use crate::{
-    ArtifactSource, ResolveRequest, ResolvedArtifact, SourceError, SourceHttp, TargetPlatform,
-    VersionSelector,
+    ArtifactSource, ProviderVersion, ResolveRequest, ResolvedArtifact, SourceError, SourceHttp,
+    TargetPlatform, VersionSelector,
 };
 
 /// One entry in Flutter's official `releases` array.
@@ -22,6 +22,8 @@ struct FlutterRelease {
     channel: String,
     #[serde(default)]
     dart_sdk_arch: String,
+    #[serde(default)]
+    release_date: String,
     archive: String,
     sha256: String,
 }
@@ -120,7 +122,10 @@ impl ArtifactSource for FlutterSource {
         );
         // Size is not published by Flutter's manifest. Ask the official host
         // over HEAD (real server data) rather than inventing a number.
-        let size_bytes = http.head_length(&download_url).await?;
+        let size_bytes = http
+            .head_length(&download_url)
+            .await?
+            .filter(|value| *value > 0);
         let entry_point = match request.platform.os {
             ArtifactOs::Windows => "flutter/bin/flutter.bat",
             ArtifactOs::Macos | ArtifactOs::Linux => "flutter/bin/flutter",
@@ -138,5 +143,34 @@ impl ArtifactSource for FlutterSource {
             source: "flutter".to_owned(),
             verification_limited: false,
         })
+    }
+
+    async fn versions(
+        &self,
+        _package_id: &str,
+        platform: &TargetPlatform,
+        http: &dyn SourceHttp,
+    ) -> Result<Vec<ProviderVersion>, SourceError> {
+        let body = http.get_text(&Self::manifest_url(platform)?).await?;
+        let manifest: FlutterManifest = serde_json::from_str(&body)
+            .map_err(|error| SourceError::InvalidMetadata(error.to_string()))?;
+        // The macOS manifest carries one row per architecture; deduplicate by
+        // version so a version appears once in the browser.
+        let mut seen = std::collections::HashSet::new();
+        let mut versions = Vec::new();
+        for release in manifest.releases {
+            if !seen.insert(release.version.clone()) {
+                continue;
+            }
+            versions.push(ProviderVersion {
+                version: release.version.clone(),
+                channel: release.channel.clone(),
+                release_date: Some(
+                    release.release_date[..10.min(release.release_date.len())].to_owned(),
+                ),
+                available_on_platform: Self::arch_matches(platform, &release),
+            });
+        }
+        Ok(versions)
     }
 }

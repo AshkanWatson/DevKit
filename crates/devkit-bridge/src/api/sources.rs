@@ -13,6 +13,7 @@ use devkit_core::manifest::Artifact;
 use devkit_jobs::pipeline::{current_platform, InstallSource, StageFailure};
 use devkit_sources::flutter::FlutterSource;
 use devkit_sources::github::GithubSource;
+use devkit_sources::official::{OfficialKind, OfficialSource};
 use devkit_sources::{
     ReqwestSourceHttp, ResolveRequest, ResolvedArtifact, SourceResolver, TargetPlatform,
     VersionSelector,
@@ -25,8 +26,25 @@ use super::error::{bridge_error, from_engine_code, BridgeError, BridgeErrorCode}
 fn resolver() -> &'static SourceResolver {
     static RESOLVER: OnceLock<SourceResolver> = OnceLock::new();
     RESOLVER.get_or_init(|| {
-        SourceResolver::new(vec![Box::new(FlutterSource), Box::new(GithubSource)])
-            .expect("committed providers have unique package IDs")
+        let mut providers: Vec<Box<dyn devkit_sources::ArtifactSource>> =
+            vec![Box::new(FlutterSource), Box::new(GithubSource)];
+        // Every official-provider definition is committed here (ADR 0009/0013);
+        // catalog data cannot add or change a source.
+        for package_id in [
+            "devkit.lang.python",
+            "devkit.runtime.nodejs",
+            "devkit.lang.go",
+            "devkit.lang.rust",
+            "devkit.lang.java",
+            "devkit.utility.git",
+            "devkit.build.cmake",
+            "devkit.build.ninja",
+            "devkit.utility.fd",
+        ] {
+            assert!(OfficialKind::for_package(package_id).is_some());
+            providers.push(Box::new(OfficialSource::new(package_id)));
+        }
+        SourceResolver::new(providers).expect("committed providers have unique package IDs")
     })
 }
 
@@ -37,15 +55,11 @@ pub(crate) fn has_provider(package_id: &str) -> bool {
 }
 
 /// Committed capability: whether a provider package publishes an official
-/// checksum. Flutter's manifest always does; ripgrep publishes a `.sha256`
-/// sidecar; fd publishes none. This is Rust data (ADR 0009), never catalog
-/// input, so a package without a trusted digest keeps its catalog path
-/// instead of being installed with an invented checksum.
+/// checksum (publisher field/file or GitHub's authoritative asset digest,
+/// ADR 0013). This is Rust data, never catalog input, so a package without a
+/// trusted digest keeps its catalog path instead of an invented checksum.
 pub(crate) fn provider_has_official_checksum(package_id: &str) -> bool {
-    matches!(
-        package_id,
-        "devkit.framework.flutter" | "devkit.utility.ripgrep"
-    )
+    has_provider(package_id)
 }
 
 fn selector_for(version: &str) -> VersionSelector {
@@ -164,6 +178,71 @@ pub(crate) fn resolve_provider_artifact(
     })
 }
 
+/// One version discovered from an official provider (read-only browsing).
+#[derive(Debug, Clone)]
+pub struct ProviderVersionDto {
+    pub version: String,
+    pub channel: String,
+    /// UTC date (YYYY-MM-DD) from official metadata, when published.
+    pub release_date: Option<String>,
+    /// Whether the provider publishes an artifact for this OS/architecture.
+    pub available_on_platform: bool,
+}
+
+/// Lists the versions official metadata exposes for `package_id` on the
+/// current platform. No artifacts are downloaded, and nothing is cached:
+/// the versions come straight from the provider's HTTPS metadata.
+pub fn list_provider_versions(package_id: String) -> Result<Vec<ProviderVersionDto>, BridgeError> {
+    let outcome = std::thread::Builder::new()
+        .name("devkit-source-versions".to_owned())
+        .spawn(move || {
+            let runtime = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(runtime) => runtime,
+                Err(error) => {
+                    return Err(bridge_error(
+                        BridgeErrorCode::NetworkError,
+                        format!("cannot start metadata client: {error}"),
+                    ));
+                }
+            };
+            runtime.block_on(async {
+                let http = ReqwestSourceHttp::new();
+                let versions = resolver()
+                    .versions(
+                        &package_id,
+                        &TargetPlatform::from_platform(current_platform()),
+                        &http,
+                    )
+                    .await
+                    .map_err(|error| from_engine_code(error.code(), error.to_string()))?;
+                Ok(versions
+                    .into_iter()
+                    .map(|version| ProviderVersionDto {
+                        version: version.version,
+                        channel: version.channel,
+                        release_date: version.release_date,
+                        available_on_platform: version.available_on_platform,
+                    })
+                    .collect())
+            })
+        })
+        .map_err(|error| {
+            bridge_error(
+                BridgeErrorCode::NetworkError,
+                format!("cannot start listing thread: {error}"),
+            )
+        })?;
+    outcome.join().unwrap_or_else(|_| {
+        Err(bridge_error(
+            BridgeErrorCode::NetworkError,
+            "version listing thread panicked",
+        ))
+    })
+}
+
 /// An `InstallSource` that returns exactly one pre-resolved official
 /// artifact. The pipeline never sees provider data directly; it sees the
 /// same validated `Artifact` shape it has always used.
@@ -241,7 +320,22 @@ mod tests {
         assert!(!has_provider("devkit.bridge.tool"));
         assert!(provider_has_official_checksum("devkit.framework.flutter"));
         assert!(provider_has_official_checksum("devkit.utility.ripgrep"));
-        assert!(!provider_has_official_checksum("devkit.utility.fd"));
+        // ADR 0013: fd's current release assets carry GitHub's authoritative
+        // `digest`, so the provider path is enabled with honest provenance.
+        assert!(provider_has_official_checksum("devkit.utility.fd"));
+        for id in [
+            "devkit.lang.python",
+            "devkit.runtime.nodejs",
+            "devkit.lang.go",
+            "devkit.lang.rust",
+            "devkit.lang.java",
+            "devkit.utility.git",
+            "devkit.build.cmake",
+            "devkit.build.ninja",
+        ] {
+            assert!(has_provider(id), "missing provider for {id}");
+            assert!(provider_has_official_checksum(id), "no checksum for {id}");
+        }
     }
 
     #[test]

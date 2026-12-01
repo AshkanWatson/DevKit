@@ -342,6 +342,9 @@ JobLogEntry jobLogEntryFromDto(bridge_jobs.JobEventDto event) {
     stage: JobStage.fromWire(event.stage),
     message: event.message,
     progress: event.progress,
+    timestamp: DateTime.tryParse(event.timestamp),
+    bytesDownloaded: event.bytesDownloaded,
+    sizeBytes: event.sizeBytes,
     errorCode: event.errorCode,
   );
 }
@@ -398,6 +401,32 @@ class FfiJobsRepository implements JobsRepository {
     // the UI (terminal states reject cancellation; the control is
     // disabled for them) — the contract method returns void.
     await bridge_jobs.cancelJob(jobId: jobId);
+  }
+
+  @override
+  Future<bool> pauseJob(String jobId) async {
+    await _ensureEngine();
+    final result = await bridge_jobs.pauseJob(jobId: jobId);
+    return result == bridge_jobs.PauseJobResult.accepted;
+  }
+
+  @override
+  Future<bool> resumeJob(String jobId) async {
+    await _ensureEngine();
+    final result = await bridge_jobs.resumeJob(jobId: jobId);
+    return result == bridge_jobs.PauseJobResult.accepted;
+  }
+
+  @override
+  Future<bool> removeJobRecord(String jobId) async {
+    await _ensureEngine();
+    return bridge_jobs.removeJobRecord(jobId: jobId);
+  }
+
+  @override
+  Future<String?> jobInstallDirectory(String jobId) async {
+    await _ensureEngine();
+    return bridge_jobs.jobInstallDirectory(jobId: jobId);
   }
 
   @override

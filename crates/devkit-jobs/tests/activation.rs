@@ -35,7 +35,7 @@ const PACKAGE_ID: &str = "devkit.test.tool";
 const SHIM_RELATIVE: &str = if cfg!(windows) {
     r"shims\tool.cmd"
 } else {
-    "shims/tool.cmd"
+    "shims/tool"
 };
 
 /// Platform-native separator form of a mixed-separator path string, used
@@ -267,7 +267,18 @@ fn active_version(env: &TestEnv) -> Option<String> {
 }
 
 fn shim_path(env: &TestEnv) -> PathBuf {
-    env.path().join(SHIMS_DIR).join("tool.cmd")
+    env.path()
+        .join(SHIMS_DIR)
+        .join(if cfg!(windows) { "tool.cmd" } else { "tool" })
+}
+
+fn expected_shim_content(target: &Path) -> String {
+    let target = absolute(target);
+    if cfg!(windows) {
+        format!("@echo off\r\n\"{}\" %*\r\n", target)
+    } else {
+        format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", target)
+    }
 }
 
 fn shim_content(env: &TestEnv) -> String {
@@ -409,10 +420,7 @@ fn granted_activation_switches_mapping_shim_and_path_once() {
         .join(PACKAGE_ID)
         .join("1.0.0")
         .join("app/bin/tool.exe");
-    assert_eq!(
-        shim_content(&env),
-        format!("@echo off\r\n\"{}\" %*\r\n", absolute(&target_1_0))
-    );
+    assert_eq!(shim_content(&env), expected_shim_content(&target_1_0));
     assert!(target_1_0.is_file(), "shim target must exist");
 
     // Second activation of another version: shim rewritten, PATH not
@@ -441,7 +449,7 @@ fn granted_activation_switches_mapping_shim_and_path_once() {
         .join("app/bin/tool.exe");
     assert_eq!(
         shim_content(&env),
-        format!("@echo off\r\n\"{}\" %*\r\n", absolute(&target_1_1)),
+        expected_shim_content(&target_1_1),
         "shim must point at the newly active version"
     );
 }
@@ -683,8 +691,11 @@ fn remove_shims_referencing_deletes_only_matching_shims() {
 
     activate_1_0(&env, &path_env);
     // A shim for another tool that must survive.
-    let other = env.path().join(SHIMS_DIR).join("other.cmd");
-    std::fs::write(&other, "@echo off\r\n\"C:\\somewhere\\else.exe\" %*\r\n").unwrap();
+    let other = env
+        .path()
+        .join(SHIMS_DIR)
+        .join(if cfg!(windows) { "other.cmd" } else { "other" });
+    std::fs::write(&other, "#!/bin/sh\nexec /bin/true \"$@\"\n").unwrap();
 
     let removed = remove_shims_referencing(
         env.path(),
@@ -696,4 +707,112 @@ fn remove_shims_referencing_deletes_only_matching_shims() {
     assert_eq!(removed, 1);
     assert!(!shim_path(&env).exists());
     assert!(other.exists(), "unrelated shim untouched");
+}
+
+/// ADR 0010: an SDK's `bin/` directory gets one shim per executable, so
+/// Flutter's `flutter` and `dart` both resolve through the single, stable
+/// shims-directory PATH entry (no version-specific PATH accumulation).
+#[test]
+fn sdk_bin_directory_gets_one_shim_per_executable() {
+    let env = TestEnv::new();
+    seed_catalog(&env, PACKAGE_ID);
+    let (declared, extra_name) = if cfg!(windows) {
+        ("flutter/bin/flutter.bat", "dart.bat")
+    } else {
+        ("flutter/bin/flutter", "dart")
+    };
+    seed_installed(&env, PACKAGE_ID, "1.0.0", Some(declared));
+    let dart = env
+        .path()
+        .join("packages")
+        .join(PACKAGE_ID)
+        .join("1.0.0")
+        .join("flutter/bin")
+        .join(extra_name);
+    std::fs::create_dir_all(dart.parent().unwrap()).unwrap();
+    std::fs::write(&dart, "dart entry point\n").unwrap();
+
+    let path_env = FakePathEnvironment::new();
+    let plan = plan_activation(
+        env.path(),
+        env.db().connection(),
+        PACKAGE_ID,
+        "1.0.0",
+        &path_env,
+    )
+    .unwrap();
+    assert_eq!(plan.shims.len(), 2);
+    let names: Vec<String> = plan
+        .shims
+        .iter()
+        .map(|shim| {
+            Path::new(&shim.shim_relative_path)
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    let expected = |name: &str| {
+        if cfg!(windows) {
+            format!("{name}.cmd")
+        } else {
+            name.to_owned()
+        }
+    };
+    // `file_stem()` strips `.bat` on Windows, so shim names are `flutter`/`dart`.
+    assert!(names.contains(&expected("flutter")));
+    assert!(names.contains(&expected("dart")));
+
+    let outcome = activate(
+        env.path(),
+        env.db().connection(),
+        PACKAGE_ID,
+        "1.0.0",
+        ActivationConsent::Granted,
+        &path_env,
+    )
+    .unwrap();
+    assert_eq!(outcome.shims_written, 2);
+    assert_eq!(
+        path_env.appended().len(),
+        1,
+        "one stable PATH entry regardless of how many SDK tools are shimmed"
+    );
+}
+
+/// P5-05: receipts written by the older v1 format (archive part only, no
+/// vendor part) still parse and activate — schema evolution never strands a
+/// previously installed version.
+#[test]
+fn receipt_v1_rows_remain_activatable() {
+    let env = TestEnv::new();
+    seed_catalog(&env, PACKAGE_ID);
+    seed_installed(&env, PACKAGE_ID, "1.0.0", Some("app/bin/tool.exe"));
+
+    let db = env.db();
+    let repo = InstalledRepo::new(db.connection());
+    let record = repo.get(PACKAGE_ID, "1.0.0").unwrap().unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&record.receipt_json).unwrap();
+    json["receipt_version"] = serde_json::json!(1);
+    json.as_object_mut().unwrap().remove("vendor");
+    db.connection()
+        .execute(
+            "UPDATE installed_versions SET receipt = ?1 WHERE package_id = ?2 AND version = ?3",
+            rusqlite::params![json.to_string(), PACKAGE_ID, "1.0.0"],
+        )
+        .unwrap();
+
+    let path_env = FakePathEnvironment::new();
+    let plan = plan_activation(
+        env.path(),
+        env.db().connection(),
+        PACKAGE_ID,
+        "1.0.0",
+        &path_env,
+    )
+    .unwrap();
+    assert_eq!(plan.version, "1.0.0");
+    assert_eq!(plan.shims.len(), 1);
 }

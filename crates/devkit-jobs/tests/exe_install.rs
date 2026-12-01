@@ -348,6 +348,7 @@ fn config(
         managed_root: env.managed_root.path().to_path_buf(),
         transport: ReqwestDownloadHttp::new().unwrap(),
         source,
+        pause: devkit_download::PauseToken::default(),
         limits: ArchiveLimits::default(),
         vendor_runner: Box::new(runner),
         validation_hook: None,

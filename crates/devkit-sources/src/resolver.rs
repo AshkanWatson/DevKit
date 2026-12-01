@@ -5,7 +5,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::{ArtifactSource, ResolveRequest, ResolvedArtifact, SourceError, SourceHttp};
+use crate::{
+    ArtifactSource, ProviderVersion, ResolveRequest, ResolvedArtifact, SourceError, SourceHttp,
+};
 
 /// Registry of providers by package ID. Built once from committed definitions;
 /// callers cannot register arbitrary providers from catalog data.
@@ -51,5 +53,22 @@ impl SourceResolver {
     /// True when a provider is registered for `package_id`.
     pub fn has_provider(&self, package_id: &str) -> bool {
         self.by_id.contains_key(package_id)
+    }
+
+    /// Lists official versions for `package_id` on `platform` (read-only
+    /// browsing; no artifacts downloaded).
+    pub async fn versions(
+        &self,
+        package_id: &str,
+        platform: &crate::TargetPlatform,
+        http: &dyn SourceHttp,
+    ) -> Result<Vec<ProviderVersion>, SourceError> {
+        let index = self
+            .by_id
+            .get(package_id)
+            .ok_or_else(|| SourceError::NoProvider(package_id.to_owned()))?;
+        self.providers[*index]
+            .versions(package_id, platform, http)
+            .await
     }
 }

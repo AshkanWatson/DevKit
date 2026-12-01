@@ -11,7 +11,7 @@
 
 use std::time::Duration;
 
-use devkit_download::ReqwestDownloadHttp;
+use devkit_download::{PauseToken, ReqwestDownloadHttp};
 use devkit_install::{ArchiveLimits, ProcessExeRunner};
 use devkit_jobs::pipeline::{RealInstallConfig, RegistrySource};
 use devkit_jobs::{CancelOutcome, Stage};
@@ -36,6 +36,10 @@ pub struct JobEventDto {
     /// 0.0..1.0 where measurable; null = indeterminate (the UI must show
     /// an indeterminate stage, never a fake percentage).
     pub progress: Option<f64>,
+    /// Real cumulative bytes downloaded at this event (null outside downloads).
+    pub bytes_downloaded: Option<u64>,
+    /// Declared artifact size for those bytes (null outside downloads).
+    pub size_bytes: Option<u64>,
     /// Safe for display and logs.
     pub message: String,
     /// Stable code string on failure events.
@@ -72,6 +76,17 @@ pub enum CancelJobResult {
     UnknownJob,
 }
 
+/// Result of a pause/resume request (ADR 0011). Acceptance confirms the
+/// flag changed, not that the engine has already stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseJobResult {
+    Accepted,
+    /// The job is not in the download/paused stage.
+    NotPausable,
+    AlreadyFinished,
+    UnknownJob,
+}
+
 const EVENT_TAIL: usize = 40;
 
 fn event_dto(event: devkit_jobs::JobEvent) -> JobEventDto {
@@ -81,6 +96,8 @@ fn event_dto(event: devkit_jobs::JobEvent) -> JobEventDto {
         timestamp: event.timestamp,
         stage: event.stage,
         progress: event.progress,
+        bytes_downloaded: event.bytes_downloaded,
+        size_bytes: event.size_bytes,
         message: event.message,
         error_code: event.error_code,
     }
@@ -131,6 +148,23 @@ pub fn start_install(package_id: String, version: String) -> Result<String, Brid
     enqueue_real_install(&package_id, &version)
 }
 
+/// ADR 0014: official SDKs (Flutter/Rust/JDK) expand far past the default
+/// 2 GiB zip-bomb cap. The larger limit is only used after the provider has
+/// supplied an official checksum and size; catalog installs keep the default.
+fn archive_limits_for(provider_resolved: bool) -> ArchiveLimits {
+    if provider_resolved {
+        ArchiveLimits {
+            max_total_uncompressed: 12 * 1024 * 1024 * 1024,
+            max_file_count: 100_000,
+            // ADR 0014: legitimate SDK fixtures can exceed 100x; the
+            // official checksum/size gates make this safe.
+            max_compression_ratio: 2000,
+        }
+    } else {
+        ArchiveLimits::default()
+    }
+}
+
 /// Shared enqueue path for a single real install (`start_install` and
 /// profile apply, P4-03). Builds the production config and hands the job to
 /// the engine's manager; the job runs independently of any caller lifecycle.
@@ -153,7 +187,8 @@ pub(crate) fn enqueue_real_install(package_id: &str, version: &str) -> Result<St
                 concrete_version.clone(),
                 artifact,
             ),
-            limits: ArchiveLimits::default(),
+            pause: PauseToken::default(),
+            limits: archive_limits_for(true),
             vendor_runner: Box::new(ProcessExeRunner),
             validation_hook: None,
         };
@@ -168,6 +203,7 @@ pub(crate) fn enqueue_real_install(package_id: &str, version: &str) -> Result<St
         managed_root: managed_root()?.to_path_buf(),
         transport,
         source,
+        pause: PauseToken::default(),
         limits: ArchiveLimits::default(),
         vendor_runner: Box::new(ProcessExeRunner),
         validation_hook: None,
@@ -189,6 +225,79 @@ pub fn cancel_job(job_id: String) -> Result<CancelJobResult, BridgeError> {
             CancelOutcome::UnknownJob => CancelJobResult::UnknownJob,
         },
     )
+}
+
+/// Requests a cooperative pause of an in-flight download (ADR 0011).
+/// Only `DOWNLOADING` jobs can be paused; the engine stops at the next
+/// chunk boundary and records real byte counts in a `PAUSED` event.
+pub fn pause_job(job_id: String) -> Result<PauseJobResult, BridgeError> {
+    let state = engine()?;
+    Ok(
+        match state.manager.pause_job(&job_id).map_err(from_jobs_error)? {
+            devkit_jobs::PauseOutcome::Accepted => PauseJobResult::Accepted,
+            devkit_jobs::PauseOutcome::NotPausable => PauseJobResult::NotPausable,
+            devkit_jobs::PauseOutcome::AlreadyFinished => PauseJobResult::AlreadyFinished,
+            devkit_jobs::PauseOutcome::UnknownJob => PauseJobResult::UnknownJob,
+        },
+    )
+}
+
+/// Resumes a paused download from its preserved partial bytes (ADR 0011).
+pub fn resume_job(job_id: String) -> Result<PauseJobResult, BridgeError> {
+    let state = engine()?;
+    Ok(
+        match state.manager.resume_job(&job_id).map_err(from_jobs_error)? {
+            devkit_jobs::PauseOutcome::Accepted => PauseJobResult::Accepted,
+            devkit_jobs::PauseOutcome::NotPausable => PauseJobResult::NotPausable,
+            devkit_jobs::PauseOutcome::AlreadyFinished => PauseJobResult::AlreadyFinished,
+            devkit_jobs::PauseOutcome::UnknownJob => PauseJobResult::UnknownJob,
+        },
+    )
+}
+
+/// Removes a terminal job's persisted record and event log (P5-10).
+/// Active jobs are refused — the job center may not hide running work.
+pub fn remove_job_record(job_id: String) -> Result<bool, BridgeError> {
+    let db = open_db()?;
+    let store = devkit_jobs::JobStore::new(db.connection());
+    if let Some(job) = store.get_job(&job_id).map_err(from_jobs_error)? {
+        let active = devkit_jobs::Stage::parse(&job.state)
+            .map(|stage| !stage.is_terminal())
+            .unwrap_or(true);
+        if active {
+            return Err(bridge_error(
+                BridgeErrorCode::InvalidArgument,
+                "an active job cannot be removed from history",
+            ));
+        }
+    }
+    store.delete_job(&job_id).map_err(from_jobs_error)
+}
+
+/// Managed-root directory of the artifact a job installed (P5-10
+/// "open directory"). Returns null when no installed receipt exists.
+pub fn job_install_directory(job_id: String) -> Result<Option<String>, BridgeError> {
+    let db = open_db()?;
+    let store = devkit_jobs::JobStore::new(db.connection());
+    let Some(job) = store.get_job(&job_id).map_err(from_jobs_error)? else {
+        return Ok(None);
+    };
+    let (Some(package_id), Some(version)) = (job.package_id, job.version) else {
+        return Ok(None);
+    };
+    let repo = devkit_registry::installed::InstalledRepo::new(db.connection());
+    match repo
+        .get(&package_id, &version)
+        .map_err(|error| bridge_error(BridgeErrorCode::DatabaseError, error.to_string()))?
+    {
+        Some(record) => Ok(Some(
+            managed_root()?
+                .join(record.install_path)
+                .to_string_lossy()
+                .into_owned(),
+        )),
+        None => Ok(None),
+    }
 }
 
 /// One job snapshot from the persisted store (null when unknown).
@@ -358,6 +467,8 @@ mod tests {
                     timestamp: "t".to_owned(),
                     stage: "PREPARING".to_owned(),
                     progress: None,
+                    bytes_downloaded: None,
+                    size_bytes: None,
                     message: "Preparing staging directory".to_owned(),
                     error_code: None,
                 },
@@ -367,6 +478,8 @@ mod tests {
                     timestamp: "t".to_owned(),
                     stage: "DOWNLOADING".to_owned(),
                     progress: Some(0.42),
+                    bytes_downloaded: Some(42),
+                    size_bytes: Some(100),
                     message: "Downloading".to_owned(),
                     error_code: None,
                 },

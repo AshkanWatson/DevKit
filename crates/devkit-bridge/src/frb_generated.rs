@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -986315241;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1826876680;
 
 // Section: executor
 
@@ -445,6 +445,39 @@ fn wire__crate__api__engine__init_engine_impl(
         },
     )
 }
+fn wire__crate__api__jobs__job_install_directory_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "job_install_directory",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_job_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::error::BridgeError>((move || {
+                    let output_ok = crate::api::jobs::job_install_directory(api_job_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__catalog__list_catalog_profiles_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -606,6 +639,72 @@ fn wire__crate__api__profiles__list_personal_profiles_impl(
         },
     )
 }
+fn wire__crate__api__sources__list_provider_versions_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "list_provider_versions",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_package_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::error::BridgeError>((move || {
+                    let output_ok = crate::api::sources::list_provider_versions(api_package_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__jobs__pause_job_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "pause_job",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_job_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::error::BridgeError>((move || {
+                    let output_ok = crate::api::jobs::pause_job(api_job_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__installed__plan_activation_for_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -676,6 +775,39 @@ fn wire__crate__api__profiles__plan_project_impl(
         },
     )
 }
+fn wire__crate__api__jobs__remove_job_record_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "remove_job_record",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_job_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::error::BridgeError>((move || {
+                    let output_ok = crate::api::jobs::remove_job_record(api_job_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__installed__remove_managed_version_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -738,6 +870,39 @@ fn wire__crate__api__profiles__resolve_profile_impl(
             move |context| {
                 transform_result_sse::<_, crate::api::error::BridgeError>((move || {
                     let output_ok = crate::api::profiles::resolve_profile(api_profile_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__jobs__resume_job_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "resume_job",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_job_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::error::BridgeError>((move || {
+                    let output_ok = crate::api::jobs::resume_job(api_job_id)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -1396,6 +1561,8 @@ impl SseDecode for crate::api::jobs::JobEventDto {
         let mut var_timestamp = <String>::sse_decode(deserializer);
         let mut var_stage = <String>::sse_decode(deserializer);
         let mut var_progress = <Option<f64>>::sse_decode(deserializer);
+        let mut var_bytesDownloaded = <Option<u64>>::sse_decode(deserializer);
+        let mut var_sizeBytes = <Option<u64>>::sse_decode(deserializer);
         let mut var_message = <String>::sse_decode(deserializer);
         let mut var_errorCode = <Option<String>>::sse_decode(deserializer);
         return crate::api::jobs::JobEventDto {
@@ -1404,6 +1571,8 @@ impl SseDecode for crate::api::jobs::JobEventDto {
             timestamp: var_timestamp,
             stage: var_stage,
             progress: var_progress,
+            bytes_downloaded: var_bytesDownloaded,
+            size_bytes: var_sizeBytes,
             message: var_message,
             error_code: var_errorCode,
         };
@@ -1598,6 +1767,20 @@ impl SseDecode for Vec<crate::api::profiles::ProjectPinDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::sources::ProviderVersionDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::sources::ProviderVersionDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::profiles::ResolvedProfilePackageDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1682,6 +1865,17 @@ impl SseDecode for Option<crate::api::jobs::JobDto> {
     }
 }
 
+impl SseDecode for Option<u64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for crate::api::installed::PathChangeDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1705,6 +1899,20 @@ impl SseDecode for crate::api::installed::PathChangeKind {
             1 => crate::api::installed::PathChangeKind::Append,
             2 => crate::api::installed::PathChangeKind::Unavailable,
             _ => unreachable!("Invalid variant for PathChangeKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::jobs::PauseJobResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::jobs::PauseJobResult::Accepted,
+            1 => crate::api::jobs::PauseJobResult::NotPausable,
+            2 => crate::api::jobs::PauseJobResult::AlreadyFinished,
+            3 => crate::api::jobs::PauseJobResult::UnknownJob,
+            _ => unreachable!("Invalid variant for PauseJobResult: {}", inner),
         };
     }
 }
@@ -1796,6 +2004,22 @@ impl SseDecode for crate::api::profiles::ProjectPlanDto {
             project_name: var_projectName,
             pins: var_pins,
             unresolved: var_unresolved,
+        };
+    }
+}
+
+impl SseDecode for crate::api::sources::ProviderVersionDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_version = <String>::sse_decode(deserializer);
+        let mut var_channel = <String>::sse_decode(deserializer);
+        let mut var_releaseDate = <Option<String>>::sse_decode(deserializer);
+        let mut var_availableOnPlatform = <bool>::sse_decode(deserializer);
+        return crate::api::sources::ProviderVersionDto {
+            version: var_version,
+            channel: var_channel,
+            release_date: var_releaseDate,
+            available_on_platform: var_availableOnPlatform,
         };
     }
 }
@@ -1937,53 +2161,63 @@ fn pde_ffi_dispatcher_primary_impl(
         9 => wire__crate__api__get_system_info_impl(port, ptr, rust_vec_len, data_len),
         11 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
         12 => wire__crate__api__engine__init_engine_impl(port, ptr, rust_vec_len, data_len),
-        13 => {
+        13 => wire__crate__api__jobs__job_install_directory_impl(port, ptr, rust_vec_len, data_len),
+        14 => {
             wire__crate__api__catalog__list_catalog_profiles_impl(port, ptr, rust_vec_len, data_len)
         }
-        14 => wire__crate__api__installed__list_installed_packages_impl(
+        15 => wire__crate__api__installed__list_installed_packages_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        15 => wire__crate__api__installed__list_installed_versions_impl(
+        16 => wire__crate__api__installed__list_installed_versions_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        16 => wire__crate__api__jobs__list_jobs_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__profiles__list_personal_profiles_impl(
+        17 => wire__crate__api__jobs__list_jobs_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__profiles__list_personal_profiles_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        18 => {
+        19 => wire__crate__api__sources__list_provider_versions_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        20 => wire__crate__api__jobs__pause_job_impl(port, ptr, rust_vec_len, data_len),
+        21 => {
             wire__crate__api__installed__plan_activation_for_impl(port, ptr, rust_vec_len, data_len)
         }
-        19 => wire__crate__api__profiles__plan_project_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__installed__remove_managed_version_impl(
+        22 => wire__crate__api__profiles__plan_project_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__jobs__remove_job_record_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__installed__remove_managed_version_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        21 => wire__crate__api__profiles__resolve_profile_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__profiles__save_personal_profile_impl(
+        25 => wire__crate__api__profiles__resolve_profile_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__jobs__resume_job_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__profiles__save_personal_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__catalog__search_catalog_impl(port, ptr, rust_vec_len, data_len),
-        24 => {
+        28 => wire__crate__api__catalog__search_catalog_impl(port, ptr, rust_vec_len, data_len),
+        29 => {
             wire__crate__api__installed__set_active_version_impl(port, ptr, rust_vec_len, data_len)
         }
-        25 => wire__crate__api__jobs__start_install_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__catalog__sync_catalog_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__jobs__watch_job_events_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__jobs__watch_jobs_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__jobs__start_install_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__catalog__sync_catalog_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__jobs__watch_job_events_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__jobs__watch_jobs_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2408,6 +2642,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::jobs::JobEventDto {
             self.timestamp.into_into_dart().into_dart(),
             self.stage.into_into_dart().into_dart(),
             self.progress.into_into_dart().into_dart(),
+            self.bytes_downloaded.into_into_dart().into_dart(),
+            self.size_bytes.into_into_dart().into_dart(),
             self.message.into_into_dart().into_dart(),
             self.error_code.into_into_dart().into_dart(),
         ]
@@ -2463,6 +2699,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::installed::PathChangeKind>
     for crate::api::installed::PathChangeKind
 {
     fn into_into_dart(self) -> crate::api::installed::PathChangeKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::jobs::PauseJobResult {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Accepted => 0.into_dart(),
+            Self::NotPausable => 1.into_dart(),
+            Self::AlreadyFinished => 2.into_dart(),
+            Self::UnknownJob => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::jobs::PauseJobResult
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::jobs::PauseJobResult>
+    for crate::api::jobs::PauseJobResult
+{
+    fn into_into_dart(self) -> crate::api::jobs::PauseJobResult {
         self
     }
 }
@@ -2597,6 +2856,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::profiles::ProjectPlanDto>
     for crate::api::profiles::ProjectPlanDto
 {
     fn into_into_dart(self) -> crate::api::profiles::ProjectPlanDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sources::ProviderVersionDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.version.into_into_dart().into_dart(),
+            self.channel.into_into_dart().into_dart(),
+            self.release_date.into_into_dart().into_dart(),
+            self.available_on_platform.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sources::ProviderVersionDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sources::ProviderVersionDto>
+    for crate::api::sources::ProviderVersionDto
+{
+    fn into_into_dart(self) -> crate::api::sources::ProviderVersionDto {
         self
     }
 }
@@ -3011,6 +3293,8 @@ impl SseEncode for crate::api::jobs::JobEventDto {
         <String>::sse_encode(self.timestamp, serializer);
         <String>::sse_encode(self.stage, serializer);
         <Option<f64>>::sse_encode(self.progress, serializer);
+        <Option<u64>>::sse_encode(self.bytes_downloaded, serializer);
+        <Option<u64>>::sse_encode(self.size_bytes, serializer);
         <String>::sse_encode(self.message, serializer);
         <Option<String>>::sse_encode(self.error_code, serializer);
     }
@@ -3156,6 +3440,16 @@ impl SseEncode for Vec<crate::api::profiles::ProjectPinDto> {
     }
 }
 
+impl SseEncode for Vec<crate::api::sources::ProviderVersionDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::sources::ProviderVersionDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::profiles::ResolvedProfilePackageDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3226,6 +3520,16 @@ impl SseEncode for Option<crate::api::jobs::JobDto> {
     }
 }
 
+impl SseEncode for Option<u64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u64>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::api::installed::PathChangeDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3243,6 +3547,24 @@ impl SseEncode for crate::api::installed::PathChangeKind {
                 crate::api::installed::PathChangeKind::AlreadyPresent => 0,
                 crate::api::installed::PathChangeKind::Append => 1,
                 crate::api::installed::PathChangeKind::Unavailable => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::jobs::PauseJobResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::jobs::PauseJobResult::Accepted => 0,
+                crate::api::jobs::PauseJobResult::NotPausable => 1,
+                crate::api::jobs::PauseJobResult::AlreadyFinished => 2,
+                crate::api::jobs::PauseJobResult::UnknownJob => 3,
                 _ => {
                     unimplemented!("");
                 }
@@ -3316,6 +3638,16 @@ impl SseEncode for crate::api::profiles::ProjectPlanDto {
         <String>::sse_encode(self.project_name, serializer);
         <Vec<crate::api::profiles::ProjectPinDto>>::sse_encode(self.pins, serializer);
         <Vec<String>>::sse_encode(self.unresolved, serializer);
+    }
+}
+
+impl SseEncode for crate::api::sources::ProviderVersionDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.version, serializer);
+        <String>::sse_encode(self.channel, serializer);
+        <Option<String>>::sse_encode(self.release_date, serializer);
+        <bool>::sse_encode(self.available_on_platform, serializer);
     }
 }
 

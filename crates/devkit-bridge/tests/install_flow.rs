@@ -334,12 +334,14 @@ fn full_install_flow_through_bridge_operations() {
     }
     #[cfg(not(target_os = "windows"))]
     {
+        // ADR 0010: macOS/Linux write a managed block in the user's shell
+        // profile. It is either already present or an append — never absent.
         assert!(
-            matches!(
+            !matches!(
                 plan.path_change.kind,
                 devkit_bridge::api::installed::PathChangeKind::Unavailable
             ),
-            "PATH integration is Windows-only in this release"
+            "PATH integration must be available on macOS/Linux (ADR 0010)"
         );
     }
 
@@ -367,10 +369,13 @@ fn full_install_flow_through_bridge_operations() {
         devkit_bridge::api::installed::PathChangeKind::Append
     ));
     #[cfg(not(target_os = "windows"))]
-    assert!(matches!(
-        outcome.path_change.kind,
-        devkit_bridge::api::installed::PathChangeKind::Unavailable
-    ));
+    assert!(
+        !matches!(
+            outcome.path_change.kind,
+            devkit_bridge::api::installed::PathChangeKind::Unavailable
+        ),
+        "shell-profile PATH integration is available on macOS/Linux (ADR 0010)"
+    );
     let active = list_installed_packages().expect("list after activation");
     let active_row = active
         .iter()

@@ -560,15 +560,28 @@ class JobLogEntry {
   const JobLogEntry({
     required this.stage,
     required this.message,
+    this.timestamp,
     this.progress,
+    this.bytesDownloaded,
+    this.sizeBytes,
     this.errorCode,
   });
 
   final JobStage stage;
   final String message;
 
+  /// UTC event time from Rust, when available. Used only for real speed/ETA.
+  final DateTime? timestamp;
+
   /// 0.0..1.0 where measurable; null means indeterminate.
   final double? progress;
+
+  /// Real cumulative bytes at this event (download stages only).
+  final BigInt? bytesDownloaded;
+
+  /// Declared artifact size for those bytes (download stages only).
+  final BigInt? sizeBytes;
+
   final String? errorCode;
 }
 
@@ -606,4 +619,65 @@ class JobInfo {
   bool get canBeCancelled => !stage.isTerminal && stage != JobStage.rollingBack;
   bool get canBeRetried =>
       stage == JobStage.failed || stage == JobStage.rolledBack;
+  bool get canBePaused => stage == JobStage.downloading;
+  bool get canBeResumed => stage == JobStage.paused;
+
+  /// Real cumulative bytes from the newest download/pause event. Never
+  /// synthesized: absent when Rust did not report a byte count.
+  BigInt? get downloadedBytes => log
+      .lastWhere(
+        (entry) =>
+            (entry.stage == JobStage.downloading ||
+                entry.stage == JobStage.paused) &&
+            entry.bytesDownloaded != null,
+        orElse: () => const JobLogEntry(stage: JobStage.queued, message: ''),
+      )
+      .bytesDownloaded;
+
+  BigInt? get totalBytes => downloadedBytes == null
+      ? null
+      : log
+            .lastWhere(
+              (entry) =>
+                  entry.bytesDownloaded != null && entry.sizeBytes != null,
+              orElse: () =>
+                  const JobLogEntry(stage: JobStage.queued, message: ''),
+            )
+            .sizeBytes;
+
+  /// Bytes/second derived **only** from two real timestamped byte events.
+  /// Returns null when there is not enough measurement — the UI then shows
+  /// "unavailable" rather than a fabricated speed (DESIGN.md §8).
+  double? get bytesPerSecond {
+    final events = log
+        .where(
+          (entry) =>
+              entry.stage == JobStage.downloading &&
+              entry.bytesDownloaded != null,
+        )
+        .toList();
+    if (events.length < 2) return null;
+    final last = events.last;
+    final previous = events[events.length - 2];
+    final lastTime = last.timestamp;
+    final previousTime = previous.timestamp;
+    if (lastTime == null || previousTime == null) return null;
+    final seconds =
+        lastTime.difference(previousTime).inMicroseconds / 1_000_000;
+    if (seconds <= 0) return null;
+    return (last.bytesDownloaded! - previous.bytesDownloaded!).toDouble() /
+        seconds;
+  }
+
+  /// Seconds remaining, derived from the measured speed and declared size.
+  double? get etaSeconds {
+    final speed = bytesPerSecond;
+    final total = totalBytes;
+    final done = downloadedBytes;
+    if (speed == null || speed <= 0 || total == null || done == null) {
+      return null;
+    }
+    final remaining = (total - done).toDouble();
+    return remaining < 0 ? null : remaining / speed;
+  }
 }

@@ -190,6 +190,23 @@ void main() {
       expect(find.text('Catalog could not be loaded'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
     });
+
+    testWidgets('official Flutter versions are listed from the provider', (
+      tester,
+    ) async {
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
+      await goTo(tester, Icons.explore_outlined);
+
+      expect(find.text('Flutter SDK'), findsOneWidget);
+      await tester.tap(find.text('Flutter SDK'));
+      await tester.pumpAndSettle();
+
+      // Values come from the committed official-manifest fixture under test;
+      // in production they are read live from the provider by Rust.
+      expect(find.text('3.50.1'), findsOneWidget);
+      expect(find.text('Install'), findsWidgets);
+    });
   });
 
   group('Package details', () {
@@ -858,6 +875,60 @@ void main() {
   });
 
   group('FakeJobsRepository (simulator semantics, no real timers)', () {
+    test('pause holds progress and resume continues it', () {
+      fakeAsync((async) {
+        final jobs = FakeJobsRepository();
+        String? id;
+        jobs
+            .startInstall(
+              packageId: 'devkit.utility.ripgrep',
+              packageLabel: 'ripgrep',
+              version: '14.1.1',
+            )
+            .then((value) => id = value);
+        async.flushMicrotasks();
+
+        // Resolving -> Preparing -> Downloading.
+        jobs.debugAdvanceOnce();
+        jobs.debugAdvanceOnce();
+        jobs.debugAdvanceOnce();
+
+        late bool accepted;
+        jobs.pauseJob(id!).then((value) => accepted = value);
+        async.flushMicrotasks();
+        expect(accepted, isTrue);
+
+        late JobInfo paused;
+        jobs.jobs().then(
+          (value) => paused = value.singleWhere((j) => j.id == id),
+        );
+        async.flushMicrotasks();
+        expect(paused.stage, JobStage.paused);
+        expect(paused.canBeResumed, isTrue);
+
+        // A paused job does not advance.
+        jobs.debugAdvanceOnce();
+        late JobInfo stillPaused;
+        jobs.jobs().then(
+          (value) => stillPaused = value.singleWhere((j) => j.id == id),
+        );
+        async.flushMicrotasks();
+        expect(stillPaused.stage, JobStage.paused);
+
+        late bool resumed;
+        jobs.resumeJob(id!).then((value) => resumed = value);
+        async.flushMicrotasks();
+        expect(resumed, isTrue);
+        jobs.debugAdvanceOnce();
+        late JobInfo running;
+        jobs.jobs().then(
+          (value) => running = value.singleWhere((j) => j.id == id),
+        );
+        async.flushMicrotasks();
+        expect(running.stage, JobStage.downloading);
+      });
+    });
+
     test('cancellation rolls back at the next safe boundary', () {
       fakeAsync((async) {
         final jobs = FakeJobsRepository();
@@ -1149,6 +1220,18 @@ class _RecordingJobsRepository implements JobsRepository {
 
   @override
   Future<void> cancelJob(String jobId) async {}
+
+  @override
+  Future<bool> pauseJob(String jobId) async => false;
+
+  @override
+  Future<bool> resumeJob(String jobId) async => false;
+
+  @override
+  Future<bool> removeJobRecord(String jobId) async => false;
+
+  @override
+  Future<String?> jobInstallDirectory(String jobId) async => null;
 
   @override
   Future<ProfileApplyResult> applyProfile(

@@ -17,6 +17,7 @@ use devkit_core::manifest::{Architecture, ArtifactOs, InstallerKind, Platform};
 pub mod flutter;
 pub mod github;
 pub mod http;
+pub mod official;
 pub mod resolver;
 pub mod validate;
 
@@ -106,6 +107,18 @@ pub struct ResolvedArtifact {
     pub verification_limited: bool,
 }
 
+/// A version discovered from an official provider (for browsing/listing).
+/// Values are copied from official metadata; nothing is synthesized.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderVersion {
+    pub version: String,
+    pub channel: String,
+    /// UTC date (YYYY-MM-DD) as published by the provider, when available.
+    pub release_date: Option<String>,
+    /// True when at least one artifact exists for the requested platform.
+    pub available_on_platform: bool,
+}
+
 #[async_trait::async_trait]
 pub trait ArtifactSource: Send + Sync {
     /// Package IDs this provider serves.
@@ -117,6 +130,15 @@ pub trait ArtifactSource: Send + Sync {
         request: &ResolveRequest,
         http: &dyn SourceHttp,
     ) -> Result<ResolvedArtifact, SourceError>;
+
+    /// List the versions the official metadata exposes for `package_id` on
+    /// `platform`.
+    async fn versions(
+        &self,
+        package_id: &str,
+        platform: &TargetPlatform,
+        http: &dyn SourceHttp,
+    ) -> Result<Vec<ProviderVersion>, SourceError>;
 }
 
 /// Resolution failures with stable wire codes.

@@ -4,7 +4,7 @@ Thanks for considering a contribution.
 
 ## Before you start
 
-1. Read `README.md`, `HANDOFF.md`, and `DESIGN.md`.
+1. Read `README.md`, `docs/HANDOFF.md`, and `docs/DESIGN.md`.
 2. Check existing issues and open a discussion for large changes.
 3. For architecture changes, propose an ADR before implementation.
 4. Confirm that your contribution is compatible with the repository's source-available license.

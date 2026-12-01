@@ -116,6 +116,13 @@ pub trait PathEnvironment: Send + Sync {
     /// Idempotent append of one entry to the user PATH. Returns what was
     /// done; `AlreadyPresent` writes nothing.
     fn append_user_path_entry(&self, entry: &str) -> Result<PathChange, StageFailure>;
+
+    /// Removes a previously appended entry (activation rollback). The
+    /// default is a no-op for injectable fakes; production environments
+    /// implement it so a failed consented change is fully reversible.
+    fn remove_user_path_entry(&self, _entry: &str) -> Result<(), StageFailure> {
+        Ok(())
+    }
 }
 
 /// Production user-PATH environment for Windows (ADR 0007): reads and
@@ -181,6 +188,41 @@ impl PathEnvironment for WindowsUserEnvironment {
             })?;
         broadcast_environment_change();
         Ok(PathChange::Append(entry.to_owned()))
+    }
+
+    fn remove_user_path_entry(&self, entry: &str) -> Result<(), StageFailure> {
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE};
+        use winreg::RegKey;
+
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let environment = hkcu
+            .open_subkey_with_flags("Environment", KEY_QUERY_VALUE | KEY_SET_VALUE)
+            .map_err(|error| {
+                failure(
+                    ErrorCode::InstallFailed,
+                    format!("cannot open the user environment for rollback: {error}"),
+                )
+            })?;
+        let existing = read_raw_value(&environment).unwrap_or_default();
+        let kept: Vec<String> = split_path_value(&existing)
+            .into_iter()
+            .filter(|item| !path_equivalent(item, entry))
+            .collect();
+        let joined = kept.join(";");
+        let expanded = winreg::RegValue {
+            vtype: winreg::enums::RegType::REG_EXPAND_SZ,
+            bytes: utf16_le_bytes(&joined).into(),
+        };
+        environment
+            .set_raw_value("Path", &expanded)
+            .map_err(|error| {
+                failure(
+                    ErrorCode::InstallFailed,
+                    format!("cannot roll back the user PATH: {error}"),
+                )
+            })?;
+        broadcast_environment_change();
+        Ok(())
     }
 }
 
@@ -304,14 +346,169 @@ fn broadcast_environment_change() {
     }
 }
 
-/// Non-Windows production environment: activation (mapping + shims) still
-/// works, PATH integration reports unavailable (Windows-first scope,
-/// ADR 0007). A platform module with real per-OS integration is the
-/// Phase-5 scope (`devkit-platform`).
-#[cfg(not(windows))]
+/// Managed block in a user shell profile (ADR 0010). Everything outside the
+/// markers is left untouched; the whole block is removable by the user.
+#[cfg(unix)]
+const PATH_BLOCK_BEGIN: &str = "# >>> DevKit managed PATH >>>";
+#[cfg(unix)]
+const PATH_BLOCK_END: &str = "# <<< DevKit managed PATH <<<";
+
+/// Production user-PATH environment for macOS/Linux (ADR 0010): a delimited
+/// block in the user's own shell profile. No elevation, no `/etc` writes,
+/// idempotent, atomic writes, fully reversible.
+#[cfg(unix)]
+pub struct UnixUserEnvironment;
+
+#[cfg(unix)]
+impl UnixUserEnvironment {
+    fn profile_path(&self) -> Result<PathBuf, StageFailure> {
+        let home = std::env::var("HOME").map_err(|_| {
+            failure(
+                ErrorCode::PermissionRequired,
+                "cannot determine the user home directory for PATH integration",
+            )
+        })?;
+        let shell = std::env::var("SHELL").unwrap_or_default();
+        let profile = if shell.ends_with("/zsh") {
+            ".zshrc"
+        } else if shell.ends_with("/bash") {
+            ".bashrc"
+        } else {
+            ".profile"
+        };
+        Ok(Path::new(&home).join(profile))
+    }
+
+    fn read_profile(&self, path: &Path) -> Result<String, StageFailure> {
+        match fs::read_to_string(path) {
+            Ok(text) => Ok(text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(error) => Err(failure(
+                ErrorCode::PermissionRequired,
+                format!("cannot read the shell profile: {error}"),
+            )),
+        }
+    }
+
+    fn write_profile(&self, path: &Path, text: &str) -> Result<(), StageFailure> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|error| {
+                failure(
+                    ErrorCode::InstallFailed,
+                    format!("cannot prepare the shell profile directory: {error}"),
+                )
+            })?;
+        }
+        let temporary = path.with_extension("devkit-tmp");
+        fs::write(&temporary, text).map_err(|error| {
+            let _ = fs::remove_file(&temporary);
+            failure(
+                ErrorCode::PermissionRequired,
+                format!("cannot write the shell profile: {error}"),
+            )
+        })?;
+        fs::rename(&temporary, path).map_err(|error| {
+            let _ = fs::remove_file(&temporary);
+            failure(
+                ErrorCode::InstallFailed,
+                format!("cannot replace the shell profile: {error}"),
+            )
+        })
+    }
+
+    /// The `export PATH="...:$PATH"` lines currently inside the managed block.
+    fn block_entries(text: &str) -> Vec<String> {
+        let mut inside = false;
+        let mut entries = Vec::new();
+        for line in text.lines() {
+            if line.trim() == PATH_BLOCK_BEGIN {
+                inside = true;
+                continue;
+            }
+            if line.trim() == PATH_BLOCK_END {
+                inside = false;
+                continue;
+            }
+            if inside {
+                if let Some(entry) = line
+                    .strip_prefix("export PATH=\"")
+                    .and_then(|rest| rest.strip_suffix(":$PATH\""))
+                {
+                    entries.push(entry.to_owned());
+                }
+            }
+        }
+        entries
+    }
+
+    fn replace_block(text: &str, entries: &[String]) -> String {
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        if let Some(begin) = lines
+            .iter()
+            .position(|line| line.trim() == PATH_BLOCK_BEGIN)
+        {
+            let end = lines
+                .iter()
+                .position(|line| line.trim() == PATH_BLOCK_END)
+                .unwrap_or(begin);
+            lines.drain(begin..=end);
+        }
+        if !entries.is_empty() {
+            lines.push(PATH_BLOCK_BEGIN.to_owned());
+            for entry in entries {
+                lines.push(format!("export PATH=\"{entry}:$PATH\""));
+            }
+            lines.push(PATH_BLOCK_END.to_owned());
+        }
+        let mut result = lines.join("\n");
+        result.push('\n');
+        result
+    }
+}
+
+#[cfg(unix)]
+impl PathEnvironment for UnixUserEnvironment {
+    fn user_path_entries(&self) -> Result<Vec<String>, StageFailure> {
+        let process_path = std::env::var("PATH").unwrap_or_default();
+        let mut entries: Vec<String> = process_path
+            .split(':')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let profile = self.profile_path()?;
+        entries.extend(Self::block_entries(&self.read_profile(&profile)?));
+        Ok(entries)
+    }
+
+    fn append_user_path_entry(&self, entry: &str) -> Result<PathChange, StageFailure> {
+        let profile = self.profile_path()?;
+        let text = self.read_profile(&profile)?;
+        let mut entries = Self::block_entries(&text);
+        if entries.iter().any(|item| path_entry_matches(item, entry)) {
+            return Ok(PathChange::AlreadyPresent);
+        }
+        entries.push(entry.to_owned());
+        self.write_profile(&profile, &Self::replace_block(&text, &entries))?;
+        Ok(PathChange::Append(entry.to_owned()))
+    }
+
+    fn remove_user_path_entry(&self, entry: &str) -> Result<(), StageFailure> {
+        let profile = self.profile_path()?;
+        let text = self.read_profile(&profile)?;
+        let entries: Vec<String> = Self::block_entries(&text)
+            .into_iter()
+            .filter(|item| !path_entry_matches(item, entry))
+            .collect();
+        self.write_profile(&profile, &Self::replace_block(&text, &entries))
+    }
+}
+
+/// Non-Unix, non-Windows targets keep the documented unavailable behaviour.
+#[cfg(not(any(windows, unix)))]
 pub struct UnsupportedPlatformEnvironment;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, unix)))]
 impl PathEnvironment for UnsupportedPlatformEnvironment {
     fn path_integration_supported(&self) -> bool {
         false
@@ -320,25 +517,29 @@ impl PathEnvironment for UnsupportedPlatformEnvironment {
     fn user_path_entries(&self) -> Result<Vec<String>, StageFailure> {
         Err(failure(
             ErrorCode::UnsupportedPlatform,
-            "user PATH integration is Windows-only in this release",
+            "user PATH integration is unavailable on this platform",
         ))
     }
 
     fn append_user_path_entry(&self, _entry: &str) -> Result<PathChange, StageFailure> {
         Err(failure(
             ErrorCode::UnsupportedPlatform,
-            "user PATH integration is Windows-only in this release",
+            "user PATH integration is unavailable on this platform",
         ))
     }
 }
 
-/// The production environment for this build (ADR 0007).
+/// The production environment for this build (ADR 0007/0010).
 pub fn default_path_environment() -> impl PathEnvironment {
     #[cfg(windows)]
     {
         WindowsUserEnvironment
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        UnixUserEnvironment
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         UnsupportedPlatformEnvironment
     }
@@ -360,7 +561,7 @@ pub fn plan_activation<E: PathEnvironment>(
     let previous_active_version = repo
         .active_version(package_id)
         .map_err(|error| failure(ErrorCode::DatabaseError, error.to_string()))?;
-    let shims = shim_plans(&receipt)?;
+    let shims = shim_plans(managed_root, &receipt)?;
     let path_change = if !env.path_integration_supported() {
         PathChange::Unavailable(
             "user PATH integration is Windows-only in this release; shims work \
@@ -453,8 +654,8 @@ pub fn activate<E: PathEnvironment>(
             ));
         }
         let previous_bytes = fs::read(&shim_path).ok();
-        let content = shim_cmd_content(managed_root, &shim.target_relative_path);
-        let temporary = shim_path.with_extension("cmd.devkit-tmp");
+        let content = shim_content(managed_root, &shim.target_relative_path);
+        let temporary = shim_path.with_extension("devkit-tmp");
         let written =
             fs::write(&temporary, &content).and_then(|()| fs::rename(&temporary, &shim_path));
         if let Err(source) = written {
@@ -470,6 +671,23 @@ pub fn activate<E: PathEnvironment>(
                 ErrorCode::InstallFailed,
                 format!(
                     "cannot write the shim {}: {source}",
+                    shim.shim_relative_path
+                ),
+            ));
+        }
+        #[cfg(unix)]
+        if let Err(source) = make_executable(&shim_path) {
+            rollback(
+                &repo,
+                package_id,
+                version,
+                &previous_active_version,
+                &previous_shims,
+            );
+            return Err(failure(
+                ErrorCode::InstallFailed,
+                format!(
+                    "cannot make the shim {} executable: {source}",
                     shim.shim_relative_path
                 ),
             ));
@@ -584,12 +802,7 @@ fn parse_receipt(
     Ok(receipt)
 }
 
-/// One shim per declared entry point (ADR 0007): `shims/<stem>.cmd`
-/// launching `packages/<pkg>/<version>/<executable>`.
-fn shim_plans(receipt: &InstallReceipt) -> Result<Vec<ShimPlan>, StageFailure> {
-    let Some(executable) = &receipt.executable_relative_path else {
-        return Ok(Vec::new()); // library-style packages activate without a shim
-    };
+fn one_shim_plan(receipt: &InstallReceipt, executable: &str) -> Result<ShimPlan, StageFailure> {
     let stem = Path::new(executable)
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -608,13 +821,72 @@ fn shim_plans(receipt: &InstallReceipt) -> Result<Vec<ShimPlan>, StageFailure> {
         .collect::<PathBuf>()
         .to_string_lossy()
         .into_owned();
-    Ok(vec![ShimPlan {
+    // ADR 0010: Windows keeps `.cmd` launchers; Unix writes extensionless
+    // POSIX shell launchers so the shim name matches the declared tool.
+    let file_name = if cfg!(windows) {
+        format!("{stem}.cmd")
+    } else {
+        stem.to_owned()
+    };
+    Ok(ShimPlan {
         shim_relative_path: Path::new(SHIMS_DIR)
-            .join(format!("{stem}.cmd"))
+            .join(file_name)
             .to_string_lossy()
             .into_owned(),
         target_relative_path: target,
-    }])
+    })
+}
+
+/// One shim per declared entry point (ADR 0007), plus one per additional
+/// executable in an SDK `bin/` directory (ADR 0010). Flutter publishes both
+/// `flutter` and `dart` in `flutter/bin/`; shimming the whole bin directory
+/// keeps a single stable PATH entry (the shims dir) on every version switch.
+fn shim_plans(
+    managed_root: &Path,
+    receipt: &InstallReceipt,
+) -> Result<Vec<ShimPlan>, StageFailure> {
+    let Some(executable) = &receipt.executable_relative_path else {
+        return Ok(Vec::new()); // library-style packages activate without a shim
+    };
+    let mut plans = vec![one_shim_plan(receipt, executable)?];
+    let relative = Path::new(executable);
+    let Some(bin_dir) = relative
+        .parent()
+        .filter(|parent| parent.file_name().and_then(|name| name.to_str()) == Some("bin"))
+    else {
+        return Ok(plans);
+    };
+    let installed_bin = managed_root.join(&receipt.install_path).join(bin_dir);
+    let Ok(entries) = fs::read_dir(&installed_bin) else {
+        return Ok(plans); // nothing else published in that directory
+    };
+    let declared_name = relative.file_name();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() || path.file_name() == declared_name {
+            continue;
+        }
+        let extension = path.extension().and_then(|value| value.to_str());
+        let executable_looking = if cfg!(windows) {
+            matches!(extension, Some("exe") | Some("bat") | Some("cmd"))
+        } else {
+            extension.is_none()
+        };
+        if !executable_looking {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        let candidate = one_shim_plan(receipt, &bin_dir.join(name).to_string_lossy())?;
+        if !plans
+            .iter()
+            .any(|plan| plan.shim_relative_path == candidate.shim_relative_path)
+        {
+            plans.push(candidate);
+        }
+    }
+    Ok(plans)
 }
 
 /// The absolute, normal shims-directory path (the user-PATH entry).
@@ -659,10 +931,40 @@ fn shim_cmd_content(managed_root: &Path, target_relative_path: &str) -> String {
     format!("@echo off\r\n\"{}\" %*\r\n", target.display())
 }
 
+/// The POSIX launcher content (ADR 0010): a `#!/bin/sh` script that execs
+/// the exact verified target. The executable bit is set by `activate`.
+fn shim_script_content(managed_root: &Path, target_relative_path: &str) -> String {
+    let target = normalize_absolute(&managed_root.join(target_relative_path));
+    format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", target.display())
+}
+
+fn shim_content(managed_root: &Path, target_relative_path: &str) -> String {
+    if cfg!(windows) {
+        shim_cmd_content(managed_root, target_relative_path)
+    } else {
+        shim_script_content(managed_root, target_relative_path)
+    }
+}
+
+#[cfg(unix)]
+fn make_executable(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut permissions = fs::metadata(path)?.permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(path, permissions)
+}
+
 /// Case-insensitive, trailing-separator-insensitive entry comparison used
 /// for both the plan and the idempotent append.
 fn path_entry_matches(left: &str, right: &str) -> bool {
-    let normalize = |value: &str| value.trim_end_matches(['\\', '/']).to_lowercase();
+    let normalize = |value: &str| {
+        let trimmed = value.trim_end_matches(['\\', '/']);
+        if cfg!(windows) {
+            trimmed.to_lowercase()
+        } else {
+            trimmed.to_owned()
+        }
+    };
     normalize(left) == normalize(right)
 }
 
@@ -677,7 +979,15 @@ pub fn remove_shims_referencing(managed_root: &Path, install_path: &str) -> usiz
     let mut removed = 0;
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|extension| extension.to_str()) != Some("cmd") {
+        // Windows launchers end in `.cmd`; Unix launchers are extensionless
+        // (ADR 0010). Accept both so uninstall cleans up on either OS.
+        let extension = path.extension().and_then(|value| value.to_str());
+        let is_shim = if cfg!(windows) {
+            extension == Some("cmd")
+        } else {
+            extension.is_none()
+        };
+        if !is_shim {
             continue;
         }
         let content = fs::read_to_string(&path).unwrap_or_default();

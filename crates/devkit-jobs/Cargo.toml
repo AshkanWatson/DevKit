@@ -33,3 +33,6 @@ tempfile = { workspace = true }
 # (testing-strategy.md rule 1: never real vendor hosts).
 tiny_http = { workspace = true }
 sha2 = { workspace = true }
+zip = { workspace = true }
+# Maintainer-only live Flutter verification example (ADR 0009).
+devkit-sources = { path = "../devkit-sources" }

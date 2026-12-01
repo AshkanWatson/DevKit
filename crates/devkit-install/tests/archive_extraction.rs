@@ -446,3 +446,32 @@ fn cancellation_before_the_start_leaves_staging_empty() {
     assert_code(&error, ErrorCode::Cancelled);
     assert!(files_in_staging(&staging).is_empty());
 }
+
+/// P5-09: Flutter's official Linux SDK is a `.tar.xz`. The adapter detects
+/// the XZ magic and extracts it through the same tar safety checks.
+#[test]
+fn tar_xz_archive_extracts_with_the_same_safety_rules() {
+    let payload = b"#!/bin/sh\necho flutter\n";
+    let mut builder = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(payload.len() as u64);
+    header.set_mode(0o755);
+    header.set_cksum();
+    builder
+        .append_data(&mut header, "flutter/bin/flutter", &payload[..])
+        .unwrap();
+    let tar_bytes = builder.into_inner().unwrap();
+    let mut encoder = xz2::write::XzEncoder::new(Vec::new(), 6);
+    encoder.write_all(&tar_bytes).unwrap();
+    let compressed = encoder.finish().unwrap();
+    assert_eq!(&compressed[..6], &[0xfd, b'7', b'z', b'X', b'Z', 0x00]);
+
+    let (_dir, staging) = staging();
+    let result =
+        extract_bytes(&compressed, &staging, &ArchiveLimits::default(), &cancel()).unwrap();
+    assert_eq!(result.files.len(), 1);
+    assert_eq!(
+        fs::read(staging.join("flutter/bin/flutter")).unwrap(),
+        payload
+    );
+}

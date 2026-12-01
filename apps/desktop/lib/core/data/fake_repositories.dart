@@ -565,6 +565,7 @@ class _FakeJob {
   final List<_SimStep> steps;
   int index = 0;
   bool cancelRequested = false;
+  bool paused = false;
   bool finished = false;
   Timer? timer;
   JobStage stage;
@@ -818,7 +819,7 @@ class FakeJobsRepository implements JobsRepository {
   }
 
   void _advance(_FakeJob job) {
-    if (job.finished) return;
+    if (job.finished || job.paused) return;
 
     // Cooperative cancellation: honored at the next step boundary.
     if (job.cancelRequested) {
@@ -890,6 +891,64 @@ class FakeJobsRepository implements JobsRepository {
     }
     // Terminal states reject cancellation (bridge contract § Cancellation
     // semantics); the UI disables the control for them.
+  }
+
+  @override
+  Future<bool> pauseJob(String jobId) async {
+    for (final job in _jobs) {
+      if (job.id == jobId &&
+          !job.finished &&
+          job.stage == JobStage.downloading) {
+        job.paused = true;
+        job.stage = JobStage.paused;
+        job.log.add(
+          const JobLogEntry(
+            stage: JobStage.paused,
+            message: 'Download paused (simulated)',
+          ),
+        );
+        _emit();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> resumeJob(String jobId) async {
+    for (final job in _jobs) {
+      if (job.id == jobId && job.paused && !job.finished) {
+        job.paused = false;
+        job.stage = JobStage.downloading;
+        job.log.add(
+          const JobLogEntry(
+            stage: JobStage.downloading,
+            message: 'Download resumed from preserved bytes (simulated)',
+          ),
+        );
+        _emit();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> removeJobRecord(String jobId) async {
+    final before = _jobs.length;
+    _jobs.removeWhere((job) => job.id == jobId && job.finished);
+    if (_jobs.length != before) {
+      _emit();
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  Future<String?> jobInstallDirectory(String jobId) async {
+    final job = _jobs.where((job) => job.id == jobId).firstOrNull;
+    if (job == null || !job.finished) return null;
+    return 'packages/${job.packageId}/${job.version}';
   }
 
   /// Test seam: advance one simulated tick manually (no real timers).

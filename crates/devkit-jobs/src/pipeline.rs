@@ -49,7 +49,8 @@ use devkit_core::manifest::{
     Architecture, Artifact, ArtifactOs, InstallerKind, PackageVersion, Platform,
 };
 use devkit_download::{
-    download_and_verify_with_progress, CancelToken, DownloadError, DownloadHttp, DownloadRequest,
+    download_and_verify_with_pause, CancelToken, DownloadError, DownloadHttp, DownloadRequest,
+    PauseToken,
 };
 use devkit_install::{
     build_command, build_uninstall_command, detect_format, detect_technology_from_file,
@@ -182,6 +183,9 @@ pub struct RealInstallConfig<T: DownloadHttp, S: InstallSource> {
     pub managed_root: PathBuf,
     pub transport: T,
     pub source: S,
+    /// Shared pause flag (ADR 0011). The manager sets it; the download
+    /// stage checks it at each chunk boundary.
+    pub pause: PauseToken,
     pub limits: ArchiveLimits,
     /// The vendor-installers' runner (exe/msi adapters). Production
     /// callers inject `devkit_install::ProcessExeRunner`; tests record the
@@ -358,6 +362,8 @@ fn final_relative(package_id: &str, version: &str) -> PathBuf {
 fn download_code(error: &DownloadError) -> ErrorCode {
     match error {
         DownloadError::Cancelled => ErrorCode::Cancelled,
+        // A pause is handled in the download loop, never mapped to a failure.
+        DownloadError::Paused { .. } => ErrorCode::Cancelled,
         DownloadError::Transport(_) => ErrorCode::NetworkError,
         DownloadError::Io(_) | DownloadError::IoAtPath { .. } => ErrorCode::InstallFailed,
         // Policy/size/checksum violations are all integrity failures of the
@@ -707,38 +713,78 @@ where
     let step = (artifact.size_bytes / 20).max(1);
     let last_recorded = Cell::new(0_u64);
     let progress_error = Cell::new(None::<JobsError>);
-    let progress = |bytes: u64| {
+    let mut progress = |bytes: u64| {
         if bytes.saturating_sub(last_recorded.get()) >= step {
             last_recorded.set(bytes);
             let fraction = (bytes as f64 / artifact.size_bytes as f64).min(1.0);
-            if let Err(error) = store.record_event(
+            if let Err(error) = store.record_event_with_metrics(
                 job_id,
                 Stage::Downloading,
                 Some(fraction),
                 &format!("Downloaded {bytes} of {} bytes", artifact.size_bytes),
                 None,
+                Some(bytes),
+                Some(artifact.size_bytes),
             ) {
                 progress_error.set(Some(error));
             }
         }
     };
 
-    let downloaded = match download_and_verify_with_progress(
-        &config.transport,
-        &request,
-        &artifact_path,
-        &token,
-        progress,
-    )
-    .await
-    {
-        Ok(downloaded) => downloaded,
-        Err(error) => {
-            let code = download_code(&error);
-            if code == ErrorCode::Cancelled {
-                return finish.cancelled(current, &paths, false);
+    // ADR 0011: a pause keeps the partial bytes and the job thread alive;
+    // resume continues with an HTTP Range request and re-seeds SHA-256.
+    let mut resume = false;
+    let downloaded = loop {
+        match download_and_verify_with_pause(
+            &config.transport,
+            &request,
+            &artifact_path,
+            &token,
+            &config.pause,
+            resume,
+            &mut progress,
+        )
+        .await
+        {
+            Ok(downloaded) => break downloaded,
+            Err(DownloadError::Paused { bytes }) => {
+                let fraction = (bytes as f64 / artifact.size_bytes as f64).min(1.0);
+                store.record_event_with_metrics(
+                    job_id,
+                    Stage::Paused,
+                    Some(fraction),
+                    &format!("Paused at {bytes} of {} bytes", artifact.size_bytes),
+                    None,
+                    Some(bytes),
+                    Some(artifact.size_bytes),
+                )?;
+                current = Stage::Paused;
+                while config.pause.is_paused() && !cancel.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                if cancel.load(Ordering::Relaxed) {
+                    return finish.cancelled(current, &paths, false);
+                }
+                resume = true;
+                store.record_event_with_metrics(
+                    job_id,
+                    Stage::Downloading,
+                    Some(fraction),
+                    "Resuming artifact download",
+                    None,
+                    Some(bytes),
+                    Some(artifact.size_bytes),
+                )?;
+                current = Stage::Downloading;
+                continue;
             }
-            return finish.failed(current, code, &error.to_string(), &paths, false);
+            Err(error) => {
+                let code = download_code(&error);
+                if code == ErrorCode::Cancelled {
+                    return finish.cancelled(current, &paths, false);
+                }
+                return finish.failed(current, code, &error.to_string(), &paths, false);
+            }
         }
     };
     if progress_error.take().is_some() {
@@ -1046,7 +1092,7 @@ where
             return finish.failed(
                 current,
                 ErrorCode::IntegrityCheckFailed,
-                "verified artifact is not a supported archive (zip, tar, tar.gz)",
+                "verified artifact is not a supported archive (zip, tar, tar.gz, tar.xz)",
                 &paths,
                 false,
             );
@@ -1298,6 +1344,7 @@ fn format_label(format: ArchiveFormat) -> String {
         ArchiveFormat::Zip => "zip".to_owned(),
         ArchiveFormat::Tar => "tar".to_owned(),
         ArchiveFormat::TarGz => "tar.gz".to_owned(),
+        ArchiveFormat::TarXz => "tar.xz".to_owned(),
     }
 }
 

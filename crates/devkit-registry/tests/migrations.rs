@@ -34,7 +34,7 @@ fn fresh_apply_creates_baseline_schema() {
     let dir = TempDir::new().unwrap();
     let db = Database::open(&dir.path().join("state/devkit.sqlite")).unwrap();
 
-    assert_eq!(db.applied_migrations().unwrap(), vec![1]);
+    assert_eq!(db.applied_migrations().unwrap(), vec![1, 2]);
     let tables = table_names(&db);
     for expected in EXPECTED_TABLES {
         assert!(
@@ -178,14 +178,14 @@ fn reopen_and_reapply_is_a_clean_noop() {
     {
         let db = Database::open(&path).unwrap(); // reopen
         db.migrate().unwrap(); // re-apply
-        assert_eq!(db.applied_migrations().unwrap(), vec![1]);
+        assert_eq!(db.applied_migrations().unwrap(), vec![1, 2]);
 
-        // No duplicate migration rows.
+        // No duplicate migration rows (baseline + download metrics).
         let count: i64 = db
             .connection()
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
 
         // Data written before the reopen survives.
         let cached = devkit_registry::package_cache::PackageCache::new(db.connection())

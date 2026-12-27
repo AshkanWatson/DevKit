@@ -14,6 +14,7 @@
 use devkit_core::error::ErrorCode;
 use devkit_core::manifest::{Architecture, ArtifactOs, InstallerKind, Platform};
 
+pub mod dart;
 pub mod flutter;
 pub mod github;
 pub mod http;

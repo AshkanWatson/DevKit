@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `has_provider`, `into_artifact`, `new`, `provider_has_official_checksum`, `resolve_provider_artifact`, `resolver`, `selector_for`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ProviderSource`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`, `resolve`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`, `resolve`
 
 /// Lists the versions official metadata exposes for `package_id` on the
 /// current platform. No artifacts are downloaded, and nothing is cached:
@@ -20,6 +20,94 @@ Future<List<ProviderVersionDto>> listProviderVersions({
 }) => RustLib.instance.api.crateApiSourcesListProviderVersions(
   packageId: packageId,
 );
+
+/// Lists the committed official-provider catalog with live versions from the
+/// providers' own HTTPS metadata. Used by the UI so packages appear even when
+/// no Django catalog cache has been synced yet.
+Future<List<OfficialCatalogDto>> listOfficialCatalog() =>
+    RustLib.instance.api.crateApiSourcesListOfficialCatalog();
+
+/// One installable package discovered from an official provider (live
+/// metadata). Committed factual metadata + live versions; nothing invented.
+class OfficialCatalogDto {
+  final String id;
+  final String name;
+  final String description;
+  final String publisher;
+  final String homepage;
+
+  /// Wire form of `PackageCategory` (`language`, `framework`, `sdk`, ...).
+  final String category;
+  final String license;
+
+  /// Newest stable version from official metadata, if reachable.
+  final String? version;
+  final String? channel;
+  final String? releaseDate;
+  final bool availableOnPlatform;
+
+  /// True when no official SHA-256 is published (Dart) — such packages are
+  /// browsable but refuse install rather than skipping verification.
+  final bool verificationLimited;
+  final String source;
+
+  /// Why live metadata could not be read for this package, if any.
+  final String? metadataError;
+
+  const OfficialCatalogDto({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.publisher,
+    required this.homepage,
+    required this.category,
+    required this.license,
+    this.version,
+    this.channel,
+    this.releaseDate,
+    required this.availableOnPlatform,
+    required this.verificationLimited,
+    required this.source,
+    this.metadataError,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      description.hashCode ^
+      publisher.hashCode ^
+      homepage.hashCode ^
+      category.hashCode ^
+      license.hashCode ^
+      version.hashCode ^
+      channel.hashCode ^
+      releaseDate.hashCode ^
+      availableOnPlatform.hashCode ^
+      verificationLimited.hashCode ^
+      source.hashCode ^
+      metadataError.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OfficialCatalogDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          description == other.description &&
+          publisher == other.publisher &&
+          homepage == other.homepage &&
+          category == other.category &&
+          license == other.license &&
+          version == other.version &&
+          channel == other.channel &&
+          releaseDate == other.releaseDate &&
+          availableOnPlatform == other.availableOnPlatform &&
+          verificationLimited == other.verificationLimited &&
+          source == other.source &&
+          metadataError == other.metadataError;
+}
 
 /// One version discovered from an official provider (read-only browsing).
 class ProviderVersionDto {

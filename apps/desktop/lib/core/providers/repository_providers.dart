@@ -10,6 +10,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../bridge/api/sources.dart' as bridge_sources;
 import '../data/fake_repositories.dart';
 import '../data/ffi_repositories.dart';
 import '../domain/domain_models.dart';
@@ -62,15 +63,62 @@ final jobsRepositoryProvider = Provider<JobsRepository>((ref) {
   return FfiJobsRepository();
 });
 
-/// All catalog packages.
-final catalogPackagesProvider = FutureProvider<List<CatalogPackage>>(
-  (ref) => ref.watch(catalogRepositoryProvider).packages(),
-);
+/// Live versions from official providers (Flutter, Dart, Python, Node.js, ...).
+/// Disabled under `flutter test` so widget tests stay offline and deterministic.
+final officialCatalogProvider =
+    FutureProvider<List<bridge_sources.OfficialCatalogDto>>((ref) async {
+      if (_runningInFlutterTest) return const [];
+      return bridge_sources.listOfficialCatalog();
+    });
 
-/// One package by stable ID.
-final packageDetailsProvider = FutureProvider.family<CatalogPackage?, String>(
-  (ref, id) => ref.watch(catalogRepositoryProvider).package(id),
-);
+/// All catalog packages: cached Django catalog merged with live official
+/// providers so the Explore screen is never empty even before a catalog sync.
+final catalogPackagesProvider = FutureProvider<List<CatalogPackage>>((
+  ref,
+) async {
+  final cached = await ref.watch(catalogRepositoryProvider).packages();
+  final official = await ref.watch(officialCatalogProvider.future);
+  final byId = {for (final package in cached) package.id: package};
+  for (final entry in official) {
+    if (byId.containsKey(entry.id)) continue;
+    byId[entry.id] = CatalogPackage(
+      id: entry.id,
+      name: entry.name,
+      description: entry.description,
+      publisher: entry.publisher,
+      homepage: entry.homepage,
+      category: PackageCategory.fromWire(entry.category),
+      platforms: entry.availableOnPlatform
+          ? [PlatformTarget.current]
+          : const <PlatformTarget>[],
+      defaultPolicy: VersionPolicyName.stable,
+      versions: entry.version == null
+          ? const <PackageVersionInfo>[]
+          : [
+              PackageVersionInfo(
+                version: entry.version!,
+                channel: ReleaseChannel.fromWire(entry.channel ?? 'stable'),
+                releaseDate: entry.releaseDate,
+              ),
+            ],
+      license: entry.license,
+      updatedAt: entry.releaseDate ?? '',
+    );
+  }
+  return byId.values.toList();
+});
+
+/// One package by stable ID (from the merged catalog).
+final packageDetailsProvider = FutureProvider.family<CatalogPackage?, String>((
+  ref,
+  id,
+) async {
+  final packages = await ref.watch(catalogPackagesProvider.future);
+  for (final package in packages) {
+    if (package.id == id) return package;
+  }
+  return null;
+});
 
 /// All catalog profiles.
 final catalogProfilesProvider = FutureProvider<List<ProfileInfo>>(

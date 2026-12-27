@@ -309,10 +309,22 @@ async fn fetch_go(http: &dyn SourceHttp) -> Result<Vec<OfficialRelease>, SourceE
             let files = release.get("files")?.as_array()?;
             let mut assets = Vec::new();
             for file in files {
-                let filename = file.get("filename")?.as_str()?;
-                let platform =
-                    platform_target(file.get("os")?.as_str()?, file.get("arch")?.as_str()?)?;
-                let sha256 = hex_digest(file.get("sha256")?.as_str()?)?;
+                let Some(filename) = file.get("filename").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(platform) = platform_target(
+                    file.get("os").and_then(Value::as_str).unwrap_or(""),
+                    file.get("arch").and_then(Value::as_str).unwrap_or(""),
+                ) else {
+                    continue; // source and unrelated platforms carry no target
+                };
+                let Some(sha256) = file
+                    .get("sha256")
+                    .and_then(Value::as_str)
+                    .and_then(hex_digest)
+                else {
+                    continue;
+                };
                 let size = file.get("size").and_then(Value::as_u64);
                 assets.push(make_asset(
                     OfficialKind::Go,
@@ -322,6 +334,9 @@ async fn fetch_go(http: &dyn SourceHttp) -> Result<Vec<OfficialRelease>, SourceE
                     size,
                     filename,
                 ));
+            }
+            if assets.is_empty() {
+                return None;
             }
             Some(OfficialRelease {
                 version,
@@ -422,7 +437,9 @@ async fn fetch_python(http: &dyn SourceHttp) -> Result<Vec<OfficialRelease>, Sou
     let releases = json_array(&body)?;
     let mut result = Vec::new();
     for release in releases {
-        let Some(raw) = release.get("version").and_then(Value::as_str) else {
+        // The v2 API's `version` is the major series (integer 3); the
+        // human-readable `name` carries the full `Python X.Y.Z` version.
+        let Some(raw) = release.get("name").and_then(Value::as_str) else {
             continue;
         };
         let version = raw.strip_prefix("Python ").unwrap_or(raw).trim().to_owned();
@@ -453,20 +470,20 @@ async fn fetch_python(http: &dyn SourceHttp) -> Result<Vec<OfficialRelease>, Sou
         };
         let mut assets = Vec::new();
         for entry in entries {
-            let Some(name) = entry.get("name").and_then(Value::as_str) else {
+            let Some(url) = entry.get("url").and_then(Value::as_str) else {
                 continue;
             };
+            let name = url.rsplit('/').next().unwrap_or(url);
+            // Prefer the embeddable zip: a clean managed install without a
+            // system-wide installer or registry side effects.
+            if !name.contains("embeddable") || !name.ends_with(".zip") {
+                continue;
+            }
             let (os, arch) = if name.contains("amd64") {
                 (ArtifactOs::Windows, Architecture::X64)
             } else if name.contains("arm64") {
                 (ArtifactOs::Windows, Architecture::Arm64)
             } else {
-                continue;
-            };
-            if !name.ends_with(".zip") {
-                continue;
-            }
-            let Some(url) = entry.get("url").and_then(Value::as_str) else {
                 continue;
             };
             let Some(sha256) = entry
@@ -503,6 +520,18 @@ async fn fetch_python(http: &dyn SourceHttp) -> Result<Vec<OfficialRelease>, Sou
             assets,
         });
     }
+    // python.org's v2 release list is oldest-first; expose newest first.
+    result.sort_by(|left, right| {
+        fn parts(version: &str) -> (u64, u64, u64) {
+            let mut values = version.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+            (
+                values.next().unwrap_or(0),
+                values.next().unwrap_or(0),
+                values.next().unwrap_or(0),
+            )
+        }
+        parts(&right.version).cmp(&parts(&left.version))
+    });
     Ok(result)
 }
 

@@ -158,6 +158,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<JobEventDto> dco_decode_list_job_event_dto(dynamic raw);
 
   @protected
+  List<OfficialCatalogDto> dco_decode_list_official_catalog_dto(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
@@ -181,6 +184,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SkippedProfilePackageDto> dco_decode_list_skipped_profile_package_dto(
     dynamic raw,
   );
+
+  @protected
+  OfficialCatalogDto dco_decode_official_catalog_dto(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
@@ -424,6 +430,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<JobEventDto> sse_decode_list_job_event_dto(SseDeserializer deserializer);
 
   @protected
+  List<OfficialCatalogDto> sse_decode_list_official_catalog_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
@@ -451,6 +462,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SkippedProfilePackageDto> sse_decode_list_skipped_profile_package_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OfficialCatalogDto sse_decode_official_catalog_dto(
     SseDeserializer deserializer,
   );
 
@@ -744,6 +760,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_official_catalog_dto(
+    List<OfficialCatalogDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -782,6 +804,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_skipped_profile_package_dto(
     List<SkippedProfilePackageDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_official_catalog_dto(
+    OfficialCatalogDto self,
     SseSerializer serializer,
   );
 

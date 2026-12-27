@@ -232,6 +232,7 @@ done, the rest are broken down below and remain open.
   Final gates: Rust fmt/clippy/workspace tests green, Dart format 0 changed,
   `flutter analyze` clean, `flutter test` 59 passed, Django 26 passed, schema
   examples green. No real SDK downloaded; no commit or push by the assistant.
+- 2026-12-26 — Fixed empty Explore catalog: the UI now merges the local Django cache with a live official-provider catalog (list_official_catalog) so Python, Dart, Node.js, Go, Rust, Java, Flutter, Git, CMake, Ninja, ripgrep and fd appear with live versions even before a catalog sync. Added the Dart SDK provider (no official SHA-256 published -> verification limited, install refused honestly). Fixed Go/Python metadata parsing and GitHub API User-Agent/optional GITHUB_TOKEN handling. Verified live: all 12 packages resolve real versions.
 - 2026-11-30 — LIVE Flutter Windows SDK install succeeded through the real
   pipeline: official stable 3.50.1, 1,869,410,092 bytes, SHA-256 matched the
   Google manifest, 19,010 files extracted, receipt validated with entry point

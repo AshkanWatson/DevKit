@@ -71,6 +71,7 @@ async fn go_resolves_from_the_official_json_api() {
     http.texts.insert(
         "https://go.dev/dl/?mode=json".to_owned(),
         r#"[{"version":"go1.27.4","stable":true,"files":[
+          {"filename":"go1.27.4.src.tar.gz","os":"","arch":"","sha256":"72b8bac669666b1a72706f0703babf8936f316183afd4cdc479adb2a59b34779","size":35216288,"kind":"source"},
           {"filename":"go1.27.4.windows-amd64.zip","os":"windows","arch":"amd64",
            "version":"go1.27.4","sha256":"178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e",
            "size":79077744,"kind":"archive"}]}]"#.to_owned(),
@@ -228,26 +229,26 @@ async fn python_resolves_from_the_official_windows_manifest() {
     };
     http.texts.insert(
         "https://www.python.org/api/v2/downloads/release/".to_owned(),
-        r#"[{"version":"Python 3.15.2","is_published":true,"pre_release":false,"release_date":"2026-10-26"}]"#.to_owned(),
+        r#"[{"name":"Python 3.15.2","version":3,"is_published":true,"pre_release":false,"release_date":"2026-10-26"}]"#.to_owned(),
     );
     http.texts.insert(
         "https://www.python.org/ftp/python/3.15.2/windows-3.15.2.json".to_owned(),
-        r#"{"versions":[{"name":"python-3.15.2-amd64.zip",
-          "url":"https://www.python.org/ftp/python/3.15.2/python-3.15.2-amd64.zip",
-          "hash":{"sha256":"d6da9c33a32cf111e1d52b91392c83ea6a808545b646e0557f66cb6d9ee76785"}}]}"#
+        r#"{"versions":[{
+          "url":"https://www.python.org/ftp/python/3.15.2/python-3.15.2-embeddable-amd64.zip",
+          "hash":{"sha256":"25d4648d45e5270180015e64ebee166106d3cc980c786a37f8e815e5f44984de"}}]}"#
             .to_owned(),
     );
     http.lengths.insert(
-        "https://www.python.org/ftp/python/3.15.2/python-3.15.2-amd64.zip".to_owned(),
-        37_272_560,
+        "https://www.python.org/ftp/python/3.15.2/python-3.15.2-embeddable-amd64.zip".to_owned(),
+        13_741_193,
     );
     let artifact = resolve("devkit.lang.python", &http).await.unwrap();
     assert_eq!(artifact.version, "3.15.2");
     assert_eq!(
         artifact.sha256.as_deref(),
-        Some("d6da9c33a32cf111e1d52b91392c83ea6a808545b646e0557f66cb6d9ee76785")
+        Some("25d4648d45e5270180015e64ebee166106d3cc980c786a37f8e815e5f44984de")
     );
-    assert_eq!(artifact.size_bytes, Some(37_272_560));
+    assert_eq!(artifact.size_bytes, Some(13_741_193));
 }
 
 #[tokio::test]
@@ -269,6 +270,40 @@ async fn ninja_uses_github_s_authoritative_asset_digest() {
         artifact.sha256.as_deref(),
         Some("07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65")
     );
+}
+
+#[tokio::test]
+async fn dart_resolves_live_version_and_reports_limited_verification_honestly() {
+    use devkit_sources::dart::DartSource;
+
+    let mut http = FakeHttp {
+        texts: HashMap::new(),
+        lengths: HashMap::new(),
+    };
+    http.texts.insert(
+        "https://storage.googleapis.com/dart-archive/channels/stable/release/latest/VERSION".to_owned(),
+        r#"{"date":"2026-12-22","version":"3.14.5","revision":"5c0d316d3a95d591473122071ac829c1b04bd223"}"#.to_owned(),
+    );
+    http.lengths.insert(
+        "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.5/sdk/dartsdk-windows-x64-release.zip".to_owned(),
+        231_467_670,
+    );
+    let artifact = DartSource
+        .resolve(
+            &ResolveRequest {
+                package_id: "devkit.sdk.dart".to_owned(),
+                selector: VersionSelector::Stable,
+                platform: platform(ArtifactOs::Windows, Architecture::X64),
+            },
+            &http,
+        )
+        .await
+        .unwrap();
+    assert_eq!(artifact.version, "3.14.5");
+    assert_eq!(artifact.size_bytes, Some(231_467_670));
+    assert_eq!(artifact.sha256, None);
+    assert!(artifact.verification_limited);
+    assert_eq!(artifact.executable_relative_path, "dart-sdk/bin/dart.exe");
 }
 
 #[tokio::test]

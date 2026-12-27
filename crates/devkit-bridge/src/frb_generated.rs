@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1826876680;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1407100687;
 
 // Section: executor
 
@@ -601,6 +601,38 @@ fn wire__crate__api__jobs__list_jobs_impl(
             move |context| {
                 transform_result_sse::<_, crate::api::error::BridgeError>((move || {
                     let output_ok = crate::api::jobs::list_jobs()?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__sources__list_official_catalog_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "list_official_catalog",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::error::BridgeError>((move || {
+                    let output_ok = crate::api::sources::list_official_catalog()?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -1727,6 +1759,20 @@ impl SseDecode for Vec<crate::api::jobs::JobEventDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::sources::OfficialCatalogDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::sources::OfficialCatalogDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1816,6 +1862,42 @@ impl SseDecode for Vec<crate::api::profiles::SkippedProfilePackageDto> {
             ans_.push(<crate::api::profiles::SkippedProfilePackageDto>::sse_decode(deserializer));
         }
         return ans_;
+    }
+}
+
+impl SseDecode for crate::api::sources::OfficialCatalogDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_description = <String>::sse_decode(deserializer);
+        let mut var_publisher = <String>::sse_decode(deserializer);
+        let mut var_homepage = <String>::sse_decode(deserializer);
+        let mut var_category = <String>::sse_decode(deserializer);
+        let mut var_license = <String>::sse_decode(deserializer);
+        let mut var_version = <Option<String>>::sse_decode(deserializer);
+        let mut var_channel = <Option<String>>::sse_decode(deserializer);
+        let mut var_releaseDate = <Option<String>>::sse_decode(deserializer);
+        let mut var_availableOnPlatform = <bool>::sse_decode(deserializer);
+        let mut var_verificationLimited = <bool>::sse_decode(deserializer);
+        let mut var_source = <String>::sse_decode(deserializer);
+        let mut var_metadataError = <Option<String>>::sse_decode(deserializer);
+        return crate::api::sources::OfficialCatalogDto {
+            id: var_id,
+            name: var_name,
+            description: var_description,
+            publisher: var_publisher,
+            homepage: var_homepage,
+            category: var_category,
+            license: var_license,
+            version: var_version,
+            channel: var_channel,
+            release_date: var_releaseDate,
+            available_on_platform: var_availableOnPlatform,
+            verification_limited: var_verificationLimited,
+            source: var_source,
+            metadata_error: var_metadataError,
+        };
     }
 }
 
@@ -2178,46 +2260,49 @@ fn pde_ffi_dispatcher_primary_impl(
             data_len,
         ),
         17 => wire__crate__api__jobs__list_jobs_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__profiles__list_personal_profiles_impl(
+        18 => {
+            wire__crate__api__sources__list_official_catalog_impl(port, ptr, rust_vec_len, data_len)
+        }
+        19 => wire__crate__api__profiles__list_personal_profiles_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        19 => wire__crate__api__sources__list_provider_versions_impl(
+        20 => wire__crate__api__sources__list_provider_versions_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        20 => wire__crate__api__jobs__pause_job_impl(port, ptr, rust_vec_len, data_len),
-        21 => {
+        21 => wire__crate__api__jobs__pause_job_impl(port, ptr, rust_vec_len, data_len),
+        22 => {
             wire__crate__api__installed__plan_activation_for_impl(port, ptr, rust_vec_len, data_len)
         }
-        22 => wire__crate__api__profiles__plan_project_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__jobs__remove_job_record_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__installed__remove_managed_version_impl(
+        23 => wire__crate__api__profiles__plan_project_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__jobs__remove_job_record_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__installed__remove_managed_version_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        25 => wire__crate__api__profiles__resolve_profile_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__jobs__resume_job_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__profiles__save_personal_profile_impl(
+        26 => wire__crate__api__profiles__resolve_profile_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__jobs__resume_job_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__profiles__save_personal_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__crate__api__catalog__search_catalog_impl(port, ptr, rust_vec_len, data_len),
-        29 => {
+        29 => wire__crate__api__catalog__search_catalog_impl(port, ptr, rust_vec_len, data_len),
+        30 => {
             wire__crate__api__installed__set_active_version_impl(port, ptr, rust_vec_len, data_len)
         }
-        30 => wire__crate__api__jobs__start_install_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__catalog__sync_catalog_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__jobs__watch_job_events_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__jobs__watch_jobs_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__jobs__start_install_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__catalog__sync_catalog_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__jobs__watch_job_events_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__jobs__watch_jobs_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2655,6 +2740,39 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::jobs::JobEventDto>
     for crate::api::jobs::JobEventDto
 {
     fn into_into_dart(self) -> crate::api::jobs::JobEventDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sources::OfficialCatalogDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.description.into_into_dart().into_dart(),
+            self.publisher.into_into_dart().into_dart(),
+            self.homepage.into_into_dart().into_dart(),
+            self.category.into_into_dart().into_dart(),
+            self.license.into_into_dart().into_dart(),
+            self.version.into_into_dart().into_dart(),
+            self.channel.into_into_dart().into_dart(),
+            self.release_date.into_into_dart().into_dart(),
+            self.available_on_platform.into_into_dart().into_dart(),
+            self.verification_limited.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+            self.metadata_error.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sources::OfficialCatalogDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sources::OfficialCatalogDto>
+    for crate::api::sources::OfficialCatalogDto
+{
+    fn into_into_dart(self) -> crate::api::sources::OfficialCatalogDto {
         self
     }
 }
@@ -3410,6 +3528,16 @@ impl SseEncode for Vec<crate::api::jobs::JobEventDto> {
     }
 }
 
+impl SseEncode for Vec<crate::api::sources::OfficialCatalogDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::sources::OfficialCatalogDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3477,6 +3605,26 @@ impl SseEncode for Vec<crate::api::profiles::SkippedProfilePackageDto> {
         for item in self {
             <crate::api::profiles::SkippedProfilePackageDto>::sse_encode(item, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::sources::OfficialCatalogDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.description, serializer);
+        <String>::sse_encode(self.publisher, serializer);
+        <String>::sse_encode(self.homepage, serializer);
+        <String>::sse_encode(self.category, serializer);
+        <String>::sse_encode(self.license, serializer);
+        <Option<String>>::sse_encode(self.version, serializer);
+        <Option<String>>::sse_encode(self.channel, serializer);
+        <Option<String>>::sse_encode(self.release_date, serializer);
+        <bool>::sse_encode(self.available_on_platform, serializer);
+        <bool>::sse_encode(self.verification_limited, serializer);
+        <String>::sse_encode(self.source, serializer);
+        <Option<String>>::sse_encode(self.metadata_error, serializer);
     }
 }
 

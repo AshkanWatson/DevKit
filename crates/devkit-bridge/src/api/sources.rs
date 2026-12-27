@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 use devkit_core::manifest::Artifact;
 use devkit_jobs::pipeline::{current_platform, InstallSource, StageFailure};
+use devkit_sources::dart::DartSource;
 use devkit_sources::flutter::FlutterSource;
 use devkit_sources::github::GithubSource;
 use devkit_sources::official::{OfficialKind, OfficialSource};
@@ -26,8 +27,11 @@ use super::error::{bridge_error, from_engine_code, BridgeError, BridgeErrorCode}
 fn resolver() -> &'static SourceResolver {
     static RESOLVER: OnceLock<SourceResolver> = OnceLock::new();
     RESOLVER.get_or_init(|| {
-        let mut providers: Vec<Box<dyn devkit_sources::ArtifactSource>> =
-            vec![Box::new(FlutterSource), Box::new(GithubSource)];
+        let mut providers: Vec<Box<dyn devkit_sources::ArtifactSource>> = vec![
+            Box::new(FlutterSource),
+            Box::new(GithubSource),
+            Box::new(DartSource),
+        ];
         // Every official-provider definition is committed here (ADR 0009/0013);
         // catalog data cannot add or change a source.
         for package_id in [
@@ -59,7 +63,9 @@ pub(crate) fn has_provider(package_id: &str) -> bool {
 /// ADR 0013). This is Rust data, never catalog input, so a package without a
 /// trusted digest keeps its catalog path instead of an invented checksum.
 pub(crate) fn provider_has_official_checksum(package_id: &str) -> bool {
-    has_provider(package_id)
+    // Dart's official archive publishes no SHA-256 sidecar; installing it
+    // would mean skipping integrity verification, so the bridge refuses.
+    has_provider(package_id) && package_id != "devkit.sdk.dart"
 }
 
 fn selector_for(version: &str) -> VersionSelector {
@@ -243,6 +249,213 @@ pub fn list_provider_versions(package_id: String) -> Result<Vec<ProviderVersionD
     })
 }
 
+/// One installable package discovered from an official provider (live
+/// metadata). Committed factual metadata + live versions; nothing invented.
+#[derive(Debug, Clone)]
+pub struct OfficialCatalogDto {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub publisher: String,
+    pub homepage: String,
+    /// Wire form of `PackageCategory` (`language`, `framework`, `sdk`, ...).
+    pub category: String,
+    pub license: String,
+    /// Newest stable version from official metadata, if reachable.
+    pub version: Option<String>,
+    pub channel: Option<String>,
+    pub release_date: Option<String>,
+    pub available_on_platform: bool,
+    /// True when no official SHA-256 is published (Dart) — such packages are
+    /// browsable but refuse install rather than skipping verification.
+    pub verification_limited: bool,
+    pub source: String,
+    /// Why live metadata could not be read for this package, if any.
+    pub metadata_error: Option<String>,
+}
+
+/// Committed package metadata for official providers. Only identity/description
+/// fields are static; every version comes live from the provider's HTTPS API.
+const OFFICIAL_CATALOG: &[(&str, &str, &str, &str, &str, &str, &str)] = &[
+    (
+        "devkit.framework.flutter",
+        "Flutter",
+        "Google's UI toolkit for natively compiled apps for mobile, web and desktop.",
+        "Google",
+        "https://flutter.dev/",
+        "framework",
+        "BSD-3-Clause",
+    ),
+    (
+        "devkit.sdk.dart",
+        "Dart",
+        "The Dart programming language SDK (official archive; no published SHA-256).",
+        "Google",
+        "https://dart.dev/",
+        "sdk",
+        "BSD-3-Clause",
+    ),
+    (
+        "devkit.lang.python",
+        "Python",
+        "The Python programming language, Windows embeddable distribution.",
+        "Python Software Foundation",
+        "https://www.python.org/",
+        "language",
+        "PSF-2.0",
+    ),
+    (
+        "devkit.runtime.nodejs",
+        "Node.js",
+        "JavaScript runtime built on Chrome's V8 engine.",
+        "OpenJS Foundation",
+        "https://nodejs.org/",
+        "sdk",
+        "MIT",
+    ),
+    (
+        "devkit.lang.go",
+        "Go",
+        "An open-source programming language designed for simple, reliable software.",
+        "Google",
+        "https://go.dev/",
+        "language",
+        "BSD-3-Clause",
+    ),
+    (
+        "devkit.lang.rust",
+        "Rust",
+        "A language empowering everyone to build reliable and efficient software.",
+        "Rust Foundation",
+        "https://www.rust-lang.org/",
+        "language",
+        "MIT OR Apache-2.0",
+    ),
+    (
+        "devkit.lang.java",
+        "Java (Temurin)",
+        "Eclipse Temurin OpenJDK builds from Adoptium.",
+        "Eclipse Adoptium",
+        "https://adoptium.net/",
+        "language",
+        "GPL-2.0-with-classpath-exception",
+    ),
+    (
+        "devkit.utility.ripgrep",
+        "ripgrep",
+        "Recursively searches directories for a regex pattern (rg).",
+        "BurntSushi",
+        "https://github.com/BurntSushi/ripgrep",
+        "utility",
+        "MIT",
+    ),
+    (
+        "devkit.utility.fd",
+        "fd",
+        "A simple, fast and user-friendly alternative to find.",
+        "sharkdp",
+        "https://github.com/sharkdp/fd",
+        "utility",
+        "MIT OR Apache-2.0",
+    ),
+    (
+        "devkit.utility.git",
+        "Git",
+        "Git for Windows portable distribution (MinGit).",
+        "Git for Windows",
+        "https://git-scm.com/",
+        "utility",
+        "GPL-2.0",
+    ),
+    (
+        "devkit.build.cmake",
+        "CMake",
+        "Cross-platform family of tools designed to build, test and package software.",
+        "Kitware",
+        "https://cmake.org/",
+        "build_tool",
+        "BSD-3-Clause",
+    ),
+    (
+        "devkit.build.ninja",
+        "Ninja",
+        "A small build system with a focus on speed.",
+        "Ninja Build",
+        "https://ninja-build.org/",
+        "build_tool",
+        "Apache-2.0",
+    ),
+];
+
+/// Lists the committed official-provider catalog with live versions from the
+/// providers' own HTTPS metadata. Used by the UI so packages appear even when
+/// no Django catalog cache has been synced yet.
+pub fn list_official_catalog() -> Result<Vec<OfficialCatalogDto>, BridgeError> {
+    let outcome = std::thread::Builder::new()
+        .name("devkit-official-catalog".to_owned())
+        .spawn(|| {
+            let runtime = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(runtime) => runtime,
+                Err(error) => {
+                    return Err(bridge_error(
+                        BridgeErrorCode::NetworkError,
+                        format!("cannot start metadata client: {error}"),
+                    ));
+                }
+            };
+            runtime.block_on(async {
+                let http = ReqwestSourceHttp::new();
+                let platform = TargetPlatform::from_platform(current_platform());
+                let mut out = Vec::new();
+                for (id, name, description, publisher, homepage, category, license) in
+                    OFFICIAL_CATALOG
+                {
+                    let result = resolver().versions(id, &platform, &http).await;
+                    let metadata_error = result.as_ref().err().map(|error| error.to_string());
+                    let versions = result.ok();
+                    let newest = versions.as_ref().and_then(|list| {
+                        list.iter()
+                            .find(|entry| entry.channel != "beta" && !entry.version.contains('-'))
+                    });
+                    out.push(OfficialCatalogDto {
+                        id: (*id).to_owned(),
+                        name: (*name).to_owned(),
+                        description: (*description).to_owned(),
+                        publisher: (*publisher).to_owned(),
+                        homepage: (*homepage).to_owned(),
+                        category: (*category).to_owned(),
+                        license: (*license).to_owned(),
+                        version: newest.map(|entry| entry.version.clone()),
+                        channel: newest.map(|entry| entry.channel.clone()),
+                        release_date: newest.and_then(|entry| entry.release_date.clone()),
+                        available_on_platform: newest
+                            .map(|entry| entry.available_on_platform)
+                            .unwrap_or(false),
+                        verification_limited: *id == "devkit.sdk.dart",
+                        source: (*id).to_owned(),
+                        metadata_error,
+                    });
+                }
+                Ok(out)
+            })
+        })
+        .map_err(|error| {
+            bridge_error(
+                BridgeErrorCode::NetworkError,
+                format!("cannot start catalog thread: {error}"),
+            )
+        })?;
+    outcome.join().unwrap_or_else(|_| {
+        Err(bridge_error(
+            BridgeErrorCode::NetworkError,
+            "official catalog thread panicked",
+        ))
+    })
+}
+
 /// An `InstallSource` that returns exactly one pre-resolved official
 /// artifact. The pipeline never sees provider data directly; it sees the
 /// same validated `Artifact` shape it has always used.
@@ -316,6 +529,8 @@ mod tests {
     fn provider_registry_knows_flutter_and_the_github_utilities() {
         assert!(has_provider("devkit.framework.flutter"));
         assert!(has_provider("devkit.utility.ripgrep"));
+        assert!(has_provider("devkit.sdk.dart"));
+        assert!(!provider_has_official_checksum("devkit.sdk.dart"));
         assert!(has_provider("devkit.utility.fd"));
         assert!(!has_provider("devkit.bridge.tool"));
         assert!(provider_has_official_checksum("devkit.framework.flutter"));

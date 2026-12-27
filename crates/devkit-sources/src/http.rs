@@ -52,13 +52,36 @@ impl ReqwestSourceHttp {
     }
 }
 
+impl ReqwestSourceHttp {
+    /// GitHub's API requires a User-Agent and applies a strict 60 req/hr
+    /// unauthenticated limit. Add the required headers, and a token **only**
+    /// for `api.github.com` so credentials never leak to other hosts.
+    fn github_headers(
+        &self,
+        request: reqwest::RequestBuilder,
+        url: &str,
+    ) -> reqwest::RequestBuilder {
+        if !url.starts_with("https://api.github.com/") {
+            return request;
+        }
+        let mut request = request
+            .header(reqwest::header::USER_AGENT, "DevKit")
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json");
+        if let Ok(token) = std::env::var("GITHUB_TOKEN") {
+            if !token.trim().is_empty() {
+                request = request.bearer_auth(token.trim());
+            }
+        }
+        request
+    }
+}
+
 #[async_trait::async_trait]
 impl SourceHttp for ReqwestSourceHttp {
     async fn get_text(&self, url: &str) -> Result<String, SourceError> {
         validate_url(url).map_err(|error| SourceError::Http(error.to_string()))?;
         let response = self
-            .client
-            .get(url)
+            .github_headers(self.client.get(url), url)
             .send()
             .await
             .map_err(|error| SourceError::Http(error.to_string()))?;
@@ -73,8 +96,7 @@ impl SourceHttp for ReqwestSourceHttp {
     async fn head_length(&self, url: &str) -> Result<Option<u64>, SourceError> {
         validate_url(url).map_err(|error| SourceError::Http(error.to_string()))?;
         let response = self
-            .client
-            .head(url)
+            .github_headers(self.client.head(url), url)
             .send()
             .await
             .map_err(|error| SourceError::Http(error.to_string()))?;

@@ -2,7 +2,7 @@
 
 **DevKit** is a cross-platform development environment manager. It helps developers discover, install, manage, and switch between programming languages, frameworks, IDEs, SDKs, and development tools.
 
-> **Project status:** Phases 0–5 complete (2026-11-30). The desktop app, real Rust install pipeline, provider-based official sources, managed installation/activation and release packaging are implemented. Signing/notarization is wired in CI but needs maintainer credentials; a public `v0.1.0` tag is user-gated. See `docs/phases/PHASE_5.md` for the completion report. Official sources cover Flutter, ripgrep, Python, Node.js, Go, Rust, Java, Git, CMake, Ninja and fd.
+> **Project status:** Phases 0–5 complete (2026-11-30). The desktop app, real Rust install pipeline, provider-based official sources, managed installation/activation and release packaging are implemented. Signing/notarization is wired in CI but needs maintainer credentials; a public `v0.1.0` tag is user-gated. See `docs/phases/PHASE_5.md` for the completion report. Official sources cover Flutter, ripgrep, Python, Dart, Node.js, Go, Rust, Java, Git, CMake, Ninja and fd.
 
 ## Product direction
 

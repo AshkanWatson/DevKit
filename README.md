@@ -11,19 +11,9 @@
 
 ---
 
-## UI / UX preview
-
-<p align="center">
-  <img src="apps/desktop/test/goldens/navigation_rail.png" alt="DevKit navigation rail" width="420">
-  <img src="apps/desktop/test/goldens/package_card.png" alt="DevKit package card" width="420">
-</p>
-
-> Real Flutter-rendered widget captures committed for golden tests (`apps/desktop/test/goldens/`). Text is intentionally painted as neutral bars so the baselines stay deterministic across Windows/macOS/Linux font rasterizers. A full application screenshot/GIF will be added from a native CI build; neither is faked here.
-
-**Explore** is a package browser with search, category chips and live versions from official sources (Flutter, Dart, Python, Node.js, Go, Rust, Java, Git, CMake, Ninja, ripgrep, fd). **Downloads** is the job center: real byte progress, speed/ETA from measured events, pause/resume, cancel, retry, structured logs and history. **Installed** manages active versions and consent-gated PATH activation. **Profiles** applies editable collections of packages for a project.
-
 ## What DevKit can do
 
+- **Four main views** — Explore (browse and install tools), Downloads (job center), Installed (version management and consent-gated activation) and Profiles (editable package collections).
 - **Official sources only** — downloads directly from Google, python.org, nodejs.org, go.dev, static.rust-lang.org, Adoptium and official GitHub Releases. No DevKit CDN, proxy or mirror.
 - **Integrity first** — HTTPS only, official SHA-256 (or GitHub's authoritative asset digest) checked before extraction, authoritative size from official metadata, and no invented checksums, versions or progress.
 - **Side-by-side versions** — multiple versions coexist under a managed root; switch active versions with one click; PATH/shim changes require explicit consent and are reversible.

@@ -205,7 +205,8 @@ jobs:
           security import "$P12" -k "$KEYCHAIN" -P "$MACOS_SIGNING_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$MACOS_SIGNING_PASSWORD" "$KEYCHAIN"
           security list-keychains -d user -s "$KEYCHAIN"
-          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          # sed consumes the whole stream (head -1 could SIGPIPE under pipefail).
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n '1s/.*"\([^"]*\)".*/\1/p')
           test -n "$IDENTITY"
           codesign --deep --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
           codesign --verify --deep --strict "$APP"
@@ -277,7 +278,10 @@ jobs:
       - name: Linux artifact smoke validation
         run: |
           set -euo pipefail
-          tar -tzf DevKit-Linux-x64.tar.gz | grep -q 'DevKit/devkit$'
+          # Avoid `tar | grep -q` under pipefail: grep exits as soon as it
+          # matches and tar then dies with SIGPIPE ("stdout: write error").
+          tar -tzf DevKit-Linux-x64.tar.gz > /tmp/devkit-linux-listing.txt
+          grep -q '^DevKit/devkit$' /tmp/devkit-linux-listing.txt
           mkdir -p /tmp/devkit-linux-smoke
           tar -xzf DevKit-Linux-x64.tar.gz -C /tmp/devkit-linux-smoke
           test -x /tmp/devkit-linux-smoke/DevKit/devkit

@@ -1,99 +1,65 @@
-# DevKit
+<p align="center">
+  <img src="apps/desktop/assets/icon/devkit_icon.png" alt="DevKit logo" width="128" height="128">
+</p>
 
-**DevKit** is a cross-platform development environment manager. It helps developers discover, install, manage, and switch between programming languages, frameworks, IDEs, SDKs, and development tools.
+<h1 align="center">DevKit</h1>
 
-> **Project status:** Phases 0–5 complete (2026-11-30). The desktop app, real Rust install pipeline, provider-based official sources, managed installation/activation and release packaging are implemented. Signing/notarization is wired in CI but needs maintainer credentials; a public `v0.1.0` tag is user-gated. See `docs/phases/PHASE_5.md` for the completion report. Official sources cover Flutter, ripgrep, Python, Dart, Node.js, Go, Rust, Java, Git, CMake, Ninja and fd.
+<p align="center">
+  A cross-platform desktop app for discovering, installing and managing developer tools —<br>
+  straight from official providers, with real checksums and side-by-side versions.
+</p>
 
-## Product direction
+---
 
-DevKit has two primary installation experiences:
+## UI / UX preview
 
-- **Individual packages:** choose a tool and a specific version, such as Flutter 3.x, Python 3.12, or Rust stable.
-- **Developer Profiles:** start from an editable collection of packages, such as Flutter Developer or Python Developer.
+<p align="center">
+  <img src="apps/desktop/test/goldens/navigation_rail.png" alt="DevKit navigation rail" width="420">
+  <img src="apps/desktop/test/goldens/package_card.png" alt="DevKit package card" width="420">
+</p>
 
-The core product requirement is reliable version management: multiple versions can coexist, users can select an active version, and future releases can add project-specific version pinning.
+> Real Flutter-rendered widget captures committed for golden tests (`apps/desktop/test/goldens/`). Text is intentionally painted as neutral bars so the baselines stay deterministic across Windows/macOS/Linux font rasterizers. A full application screenshot/GIF will be added from a native CI build; neither is faked here.
 
-## Architecture at a glance
+**Explore** is a package browser with search, category chips and live versions from official sources (Flutter, Dart, Python, Node.js, Go, Rust, Java, Git, CMake, Ninja, ripgrep, fd). **Downloads** is the job center: real byte progress, speed/ETA from measured events, pause/resume, cancel, retry, structured logs and history. **Installed** manages active versions and consent-gated PATH activation. **Profiles** applies editable collections of packages for a project.
 
-- **Desktop UI:** Flutter
-- **Local engine:** Rust
-- **Flutter ↔ Rust:** FFI using `flutter_rust_bridge`
-- **Remote catalog:** Django REST Framework
-- **Remote database:** PostgreSQL
-- **Local state and cache:** SQLite
-- **Package/profile definitions:** versioned JSON manifests
+## What DevKit can do
 
-Read [HANDOFF.md](docs/HANDOFF.md) for the implementation contract and [DESIGN.md](docs/DESIGN.md) for the UI/UX specification.
+- **Official sources only** — downloads directly from Google, python.org, nodejs.org, go.dev, static.rust-lang.org, Adoptium and official GitHub Releases. No DevKit CDN, proxy or mirror.
+- **Integrity first** — HTTPS only, official SHA-256 (or GitHub's authoritative asset digest) checked before extraction, authoritative size from official metadata, and no invented checksums, versions or progress.
+- **Side-by-side versions** — multiple versions coexist under a managed root; switch active versions with one click; PATH/shim changes require explicit consent and are reversible.
+- **Real install pipeline** — download, verify, extract (zip / tar / tar.gz / tar.xz), receipt registration, per-file validation and rollback on failure.
+- **Pause & resume** — preserves partial bytes and resumes with HTTP Range while keeping SHA-256 verification over the whole file.
+- **Offline browsing** — the Django catalog cache lets you browse previously synced packages without a connection.
 
-## Repository map
+> **Project status:** Phases 0–5 complete (2026-11-30). Windows Flutter SDK 3.50.1 (1,869,410,092 bytes, 19,010 files) was verified end-to-end against Google's official manifest. Release signing/notarization is wired in CI but requires maintainer credentials; the current published release is unsigned. See `docs/phases/PHASE_5.md`.
 
-```text
-devkit/
-├── apps/desktop/               # Flutter desktop application
-├── crates/                     # Rust engine workspace (8 crates incl. devkit-sources)
-├── services/catalog-api/       # Django REST Framework catalog API
-├── schemas/                    # JSON Schema contracts + examples
-├── docs/                       # Developer docs (architecture, api, ffi, phases, security, testing)
-│   ├── architecture/decisions/ # ADR 0001–0014
-│   └── HANDOFF.md, DESIGN.md, PLAN.md
-├── .note/                      # Gitignored internal notes (agent prompt, TODO, BACKLOG)
-├── scripts/                    # Developer and validation scripts
-├── .github/workflows/          # CI (ci.yml) and release (release.yml)
-├── CONTRIBUTING.md
-├── SECURITY.md
-├── LICENSE
-└── README.md
-```
+## How to install DevKit
 
-Platform packaging for Windows, macOS and Linux is configured in `.github/workflows/release.yml` (Phase 5). Clean-machine launch validation and any signed/notarized build require a real tag-triggered CI run.
+### From a release
 
-## Getting started
+1. Open the [GitHub Releases](../../releases) page for the latest tag.
+2. Download the artifact for your OS:
+   - **Windows:** `DevKit-Windows-x64.zip` (portable) or `DevKit-Windows-x64-setup.exe` (Inno Setup installer)
+   - **macOS:** `DevKit-macOS.dmg`
+   - **Linux:** `DevKit-Linux-x64.tar.gz`
+3. Verify the SHA-256 against `SHA256SUMS.txt` in the release.
+4. Launch the app and install a tool from **Explore**.
 
-Prerequisites: Flutter (desktop), Rust (stable), Python 3.12+.
+> Signing status is published alongside each release. Until signing credentials are configured, binaries are unsigned: macOS Gatekeeper may ask for a manual override, and Windows SmartScreen may show a warning. DevKit never claims a signature it did not produce.
 
-```powershell
-# Flutter app
-cd apps/desktop
-flutter pub get
-flutter analyze && flutter test
+### Build from source
 
-# Rust engine
-cd crates
-cargo test --workspace
+See [Development setup](docs/development-setup.md) for Flutter, Rust, Django and validation commands.
 
-# Catalog API service
-cd services/catalog-api
-python -m pip install -r requirements.txt
-python manage.py check
-python manage.py test
+## Documentation
 
-# Validate JSON schemas and examples (also runs in CI)
-python scripts/validate_schemas.py
-```
+- [Development setup](docs/development-setup.md)
+- [UI/UX design specification](docs/DESIGN.md)
+- [Architecture contract](docs/HANDOFF.md)
+- [Development plan](docs/PLAN.md)
+- [Security model](docs/security/security-model.md)
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
-Formatting conventions are enforced by `.editorconfig`, `dart format`, `cargo fmt`, and the CI workflows.
+## License
 
-## Development status and planned milestones
-
-**Current status: Phase 0 complete** — contracts, schemas, security model, testing strategy, CI, and project scaffolds. See `docs/phases/PHASE_0.md` for the verification log and `.note/tasks/TODO.md` for current tasks.
-
-1. **Phase 0 — Architecture:** [x] contracts, security model, schemas, UI specification, and delivery plan.
-2. **Phase 1 — Desktop foundation:** [ ] Flutter shell, Rust bridge, local fixture catalog, navigation, and simulated installation plans.
-3. **Phase 2 — Catalog:** [ ] Django API, PostgreSQL, manifest publishing, local cache, and offline catalog browsing.
-4. **Phase 3 — Managed installation:** [ ] download, verify, install, register, activate, rollback, and recovery.
-5. **Phase 4 — Profiles and project environments:** [ ] editable profiles, project pinning, and environment diagnostics.
-6. **Phase 5 — Production hardening:** [ ] signing, release automation, accessibility, telemetry opt-in, and platform-specific QA.
-
-## License and project identity
-
-This project is distributed under a **source-available, non-commercial license draft**, not an OSI-approved Open Source license. Commercial use/resale is restricted and attribution/copyright notices must be retained. See [LICENSE](LICENSE).
-
-If the goal changes to a genuinely Open Source project, replace this license with an OSI-approved license (for example, Apache-2.0 or MIT) and accept that those licenses generally cannot prohibit commercial redistribution.
-
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Contributions should include tests and documentation updates where applicable.
-
-## Security
-
-Do not submit credentials, signing keys, tokens, or private package source URLs. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Distributed under a **source-available, non-commercial license draft**, not an OSI-approved Open Source license. Commercial use/resale is restricted and attribution/copyright notices must be retained. See [LICENSE](LICENSE).

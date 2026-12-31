@@ -18,11 +18,14 @@ success response, would be dishonest and unsafe.
 1. **CI-only, secrets-only.** Signing runs exclusively in the release workflow
    when the relevant repository secrets are configured. There is no local
    signing path and no test that pretends to sign.
-2. **Windows**: when `WINDOWS_SIGNING_CERT` (base64 PFX) and
-   `WINDOWS_SIGNING_PASSWORD` exist, `signtool sign /fd SHA256 /tr <RFC3161
-   timestamp URL> /td SHA256` signs the built `devkit.exe` before the portable
-   zip is created and the Inno Setup `.exe` afterwards. Otherwise the build is
-   explicitly recorded as unsigned.
+2. **Windows**: DevKit is MIT-licensed (OSI-approved) to qualify for **free
+   SignPath Foundation signing** of the Inno Setup `.exe` via
+   `signpath/github-action-submit-signing-request@v3` when `SIGNPATH_API_TOKEN`
+   and the SignPath organization/project/policy variables exist. Optionally,
+   when `WINDOWS_SIGNING_CERT` (base64 PFX) and `WINDOWS_SIGNING_PASSWORD`
+   exist, `signtool sign /fd SHA256 /tr <RFC3161 timestamp URL> /td SHA256`
+   signs `devkit.exe` before the portable zip is created and the Inno Setup
+   `.exe` afterwards. Otherwise the build is explicitly recorded as unsigned.
 3. **macOS**: when `MACOS_SIGNING_CERT` (base64 P12), `MACOS_SIGNING_PASSWORD`,
    `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` exist, the `.app` is
    codesigned with the Developer ID identity (`--options runtime`), the `.dmg`
@@ -33,8 +36,12 @@ success response, would be dishonest and unsafe.
    marker (`signed` / `unsigned` per platform with the reason). The publish job
    embeds those markers in release notes, so a release never claims a signature
    that was not produced.
-5. **Linux** `.tar.gz` is not signed (no existing distro signing contract in
-   scope); the notes state this plainly.
+5. **Linux** `.tar.gz` has no OS-mandated signing certificate. When
+   `LINUX_GPG_KEY` (and optional `LINUX_GPG_PASSPHRASE`) are configured, CI
+   produces a GPG detached armored signature (`DevKit-Linux-x64.tar.gz.asc`)
+   and verifies it with the same temporary keyring before publishing; the
+   public key fingerprint is recorded in `signing-status-linux.txt`. Without
+   those secrets the tarball is honestly marked unsigned.
 6. **No secrets are ever logged or persisted in artifacts**; private keys are
    written to a runner temp path and deleted in the same step.
 

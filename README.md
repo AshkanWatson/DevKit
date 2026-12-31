@@ -48,8 +48,9 @@ See [Development setup](docs/development-setup.md) for Flutter, Rust, Django and
 - [Architecture contract](docs/HANDOFF.md)
 - [Development plan](docs/PLAN.md)
 - [Security model](docs/security/security-model.md)
+- [Release signing guide](docs/release-signing-guide.md)
 - [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
 ## License
 
-Distributed under a **source-available, non-commercial license draft**, not an OSI-approved Open Source license. Commercial use/resale is restricted and attribution/copyright notices must be retained. See [LICENSE](LICENSE).
+Open source under the **MIT License** — free to use, modify and redistribute, including commercially, with attribution. See [LICENSE](LICENSE). The MIT license also qualifies DevKit for free Windows code signing through the SignPath Foundation; see [Release signing guide](docs/release-signing-guide.md).

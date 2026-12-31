@@ -23,7 +23,7 @@ Goal: everything needed to implement safely — contracts, schemas, security mod
 | P0-12 | CI foundation | High | P0-01 | [x] |
 | P0-13 | Documentation synchronization | High | all above | [x] |
 | P0-14 | TODO organization (tasks/, phase docs) | High | all above | [x] |
-| P0-15 | License decision with legal review | High | — | [!] |
+| P0-15 | License decision (MIT selected 2026-12-30 for SignPath OSS signing) | High | — | [x] |
 
 Acceptance criteria for Phase 0 completion are listed in `docs/phases/PHASE_0.md`.
 

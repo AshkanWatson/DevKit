@@ -50,6 +50,12 @@ jobs:
       # P5-04 / ADR 0012: secrets are never logged, committed or archived.
       WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
       WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+      # Free OSS signing via SignPath Foundation (MIT license qualifies).
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+      SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+      SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -120,8 +126,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "signtool failed for setup installer" }
           Remove-Item $pfx -Force
           "windows-setup=SIGNED" | Out-File -FilePath signing-status-windows.txt -Append -Encoding utf8
-      - name: Record unsigned Windows status when no certificate is configured
-        if: env.WINDOWS_SIGNING_CERT == '' || env.WINDOWS_SIGNING_PASSWORD == ''
+      - name: Record unsigned Windows status when no signing is configured
+        if: (env.WINDOWS_SIGNING_CERT == '' || env.WINDOWS_SIGNING_PASSWORD == '') && (env.SIGNPATH_API_TOKEN == '' || env.SIGNPATH_ORGANIZATION_ID == '' || env.SIGNPATH_PROJECT_SLUG == '' || env.SIGNPATH_SIGNING_POLICY_SLUG == '')
         shell: pwsh
         run: |
           "windows-exe=UNSIGNED (no WINDOWS_SIGNING_CERT secret)" | Out-File -FilePath signing-status-windows.txt -Encoding utf8
@@ -141,6 +147,41 @@ jobs:
           name: DevKit-Windows-x64
           path: DevKit-Windows-x64.zip
       - uses: actions/upload-artifact@v4
+        id: upload-unsigned-setup
+        with:
+          name: devkit-unsigned-windows-setup
+          path: packaging/windows/Output/DevKit-Windows-x64-setup.exe
+      - name: Sign Windows setup via SignPath Foundation (free OSS signing)
+        id: signpath
+        if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORGANIZATION_ID != '' && env.SIGNPATH_PROJECT_SLUG != '' && env.SIGNPATH_SIGNING_POLICY_SLUG != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ env.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ env.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-windows
+      - name: Record SignPath status
+        if: steps.signpath.outcome == 'success'
+        shell: pwsh
+        run: |
+          $exeLine = if ($env:WINDOWS_SIGNING_CERT -and $env:WINDOWS_SIGNING_PASSWORD) {
+            "windows-exe=SIGNED (signtool)"
+          } else {
+            "windows-exe=UNSIGNED (portable zip; SignPath signs the setup installer)"
+          }
+          $exeLine | Out-File -FilePath signing-status-windows.txt -Encoding utf8
+          "windows-setup=SIGNED (SignPath Foundation)" | Out-File -FilePath signing-status-windows.txt -Append -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: steps.signpath.outcome == 'success'
+        with:
+          name: DevKit-Windows-setup
+          path: signed-windows/*
+      - uses: actions/upload-artifact@v4
+        if: steps.signpath.outcome != 'success'
         with:
           name: DevKit-Windows-setup
           path: packaging/windows/Output/DevKit-Windows-x64-setup.exe
@@ -150,7 +191,7 @@ jobs:
           path: DevKit-Windows-test-results.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: signing-status-windows
+          name: DevKit-signing-status-windows
           path: signing-status-windows.txt
 
   build-macos:
@@ -236,13 +277,17 @@ jobs:
           path: DevKit-macOS.dmg
       - uses: actions/upload-artifact@v4
         with:
-          name: signing-status-macos
+          name: DevKit-signing-status-macos
           path: signing-status-macos.txt
 
   build-linux:
     name: Test and build Linux
     needs: preflight
     runs-on: ubuntu-latest
+    env:
+      # P5-04 / ADR 0012 & release-signing-guide.md: optional GPG signature.
+      LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY }}
+      LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -288,12 +333,42 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DevKit-Linux-x64
-          path: DevKit-Linux-x64.tar.gz
-      - name: Record Linux signing status
-        run: echo "linux-tarball=UNSIGNED (no Linux signing contract in scope)" > signing-status-linux.txt
+          path: |
+            DevKit-Linux-x64.tar.gz
+            DevKit-Linux-x64.tar.gz.asc
+      - name: GPG-sign Linux tarball when a key is configured
+        if: env.LINUX_GPG_KEY != ''
+        run: |
+          set -euo pipefail
+          GNUPGHOME=$(mktemp -d)
+          chmod 700 "$GNUPGHOME"
+          KEYFILE="$RUNNER_TEMP/devkit-linux-signing.asc"
+          printf '%s\n' "$LINUX_GPG_KEY" > "$KEYFILE"
+          gpg --homedir "$GNUPGHOME" --batch --import "$KEYFILE"
+          FPR=$(gpg --homedir "$GNUPGHOME" --batch --list-secret-keys --with-colons \
+            | awk -F: '$1 == "fpr" { print $10; exit }')
+          test -n "$FPR"
+          if [ -n "$LINUX_GPG_PASSPHRASE" ]; then
+            gpg --homedir "$GNUPGHOME" --batch --yes --pinentry-mode loopback \
+              --passphrase "$LINUX_GPG_PASSPHRASE" --detach-sign --armor \
+              -o DevKit-Linux-x64.tar.gz.asc DevKit-Linux-x64.tar.gz
+            gpg --homedir "$GNUPGHOME" --batch --yes --pinentry-mode loopback \
+              --passphrase "$LINUX_GPG_PASSPHRASE" --verify \
+              DevKit-Linux-x64.tar.gz.asc DevKit-Linux-x64.tar.gz
+          else
+            gpg --homedir "$GNUPGHOME" --batch --yes --detach-sign --armor \
+              -o DevKit-Linux-x64.tar.gz.asc DevKit-Linux-x64.tar.gz
+            gpg --homedir "$GNUPGHOME" --batch --yes --verify \
+              DevKit-Linux-x64.tar.gz.asc DevKit-Linux-x64.tar.gz
+          fi
+          rm -rf "$GNUPGHOME" "$KEYFILE"
+          echo "linux-tarball=GPG SIGNED (key fingerprint $FPR)" > signing-status-linux.txt
+      - name: Record unsigned Linux status when no GPG key is configured
+        if: env.LINUX_GPG_KEY == ''
+        run: echo "linux-tarball=UNSIGNED (LINUX_GPG_KEY secret not configured)" > signing-status-linux.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: signing-status-linux
+          name: DevKit-signing-status-linux
           path: signing-status-linux.txt
 
   publish:
@@ -308,6 +383,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
+          pattern: DevKit-*
           merge-multiple: true
       - name: Generate checksums
         run: |

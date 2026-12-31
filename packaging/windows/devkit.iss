@@ -6,7 +6,7 @@
 ; - Per-user installation ({localappdata}\Programs\DevKit) with
 ;   PrivilegesRequired=lowest: DevKit never elevates by default
 ;   (docs/security/security-model.md §7).
-; - Includes the LICENSE (source-available draft) in the wizard.
+; - Includes the LICENSE (MIT) in the wizard.
 ; - The uninstaller removes only files DevKit installed.
 
 #ifndef APP_VERSION

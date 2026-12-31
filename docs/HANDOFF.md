@@ -583,4 +583,4 @@ These require explicit decisions before implementation reaches the relevant phas
 **Still open:**
 - Installer signing/notarization identity and release ownership (Phase 5; requires code-signing certificate and Apple Developer account).
 - Whether to support external package managers in the first public release (default: no; revisit with user research).
-- Final license choice and legal review — **blocked**; the source-available non-commercial draft in `LICENSE` must be reviewed by a qualified lawyer before public distribution (governing law, contributor copyright ownership, enforcement). Alternatives are described in `README.md`.
+- License selected: **MIT** (`LICENSE`), OSI-approved, chosen to qualify for free SignPath Foundation Windows code signing (ADR 0012 / `docs/release-signing-guide.md`). Final legal review remains the maintainer's responsibility.

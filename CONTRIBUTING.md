@@ -7,7 +7,7 @@ Thanks for considering a contribution.
 1. Read `README.md`, `docs/HANDOFF.md`, and `docs/DESIGN.md`.
 2. Check existing issues and open a discussion for large changes.
 3. For architecture changes, propose an ADR before implementation.
-4. Confirm that your contribution is compatible with the repository's source-available license.
+4. Contributions are accepted under the repository's MIT License (see `LICENSE`).
 
 ## Contribution workflow
 
